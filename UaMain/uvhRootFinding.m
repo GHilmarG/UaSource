@@ -21,8 +21,12 @@ RunInfo.Forward.ActiveSetConverged=1;
 iActiveSetIteration=0;
 RunInfo.Forward.ActiveSetLockedNodes=[];   % (9 Oct 2026) nodes kept constrained for the rest of this time step, see ActiveSetUpdate
 RunInfo.Forward.ActiveSetNoFurtherReleases=false;
+RunInfo.Forward.ActiveSetah=[];   % (31 Oct 2026) nodal rates of the thickness constraints from the last active-set update of this time step, see ActiveSetUpdate.m
+F0.lGL=GroundingLineTransitionLength(CtrlVar,MUA,F0) ; F1.lGL=F0.lGL ;   % (2 Nov 2026) transition length of the grounding-line mask from the state at the start of the time step
+BCs1AtStartOfStep=BCs1 ;   % (2 Nov 2026) active set at the start of the time step: if the time step is reduced, the solve starts again from it (uvh2NotConvergent.m)
 isActiveSetCyclical=NaN;
 nlIt=nan(CtrlVar.NRitmax,1);
+BCsLastSolve=[] ; lLastSolve=[] ;   % (15 Oct 2026) boundary conditions and multipliers of the last uvh solve, used to calculate F1.ah
 
 
 
@@ -47,12 +51,14 @@ end
 
 if ~CtrlVar.ThicknessConstraints
 
+    % (14 Oct 2026) The explicit estimate of h1 is not clipped at ThickMin (see ExplicitEstimationForUaFields.m). The iterate is made feasible here.
+    F1.h=max(F1.h,CtrlVar.ThickMin) ;
 
     [UserVar,RunInfo,F1,l1,BCs1]=uvh2D(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l1,BCs1);
 
     if ~RunInfo.Forward.uvhConverged
 
-        [UserVar,RunInfo,F1,F0,~,l1,BCs1,dt]=uvh2NotConvergent(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l0,l1,BCs1) ;
+        [UserVar,RunInfo,F1,F0,~,l1,BCs1,dt]=uvh2NotConvergent(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l0,l1,BCs1,BCs1AtStartOfStep) ;
 
         % The time step has been reduced. Continue with the reduced time step, both in the remaining solves in this function
         % and on return. F1.dt is the master and CtrlVar.dt only a copy.
@@ -60,6 +66,7 @@ if ~CtrlVar.ThicknessConstraints
 
     end
    
+    BCsLastSolve=BCs1 ; lLastSolve=l1 ;   % (15 Oct 2026) see end of this function
     F1=UpdateFtimeDerivatives(UserVar,RunInfo,CtrlVar,MUA,F1,F0,BCs1,l1) ;
    % F1=UpdateFtimeDerivatives(UserVar,RunInfo,CtrlVar,MUA,F1,F0) ; % but currently F0 is not returned...
 
@@ -82,6 +89,10 @@ if ~CtrlVar.ThicknessConstraints
 else   %  Thickness constraints used
 
     [UserVar,RunInfo,F1,l1,BCs1,~,Activated,Released]=ActiveSetInitialisation(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l1,BCs1) ;
+    RunInfo.Forward.ActiveSetDeferredReleases=[] ;   % (25 Oct 2026) deferred releases of the previous time step have now been used, see below
+    % (14 Oct 2026) The explicit estimate of h1 is not clipped at ThickMin (see ExplicitEstimationForUaFields.m). The iterate is made feasible here. This is done after the active set has been initialised, as the
+    % (unclipped) estimate may be used there to predict the active set (CtrlVar.ActiveSet.PredictiveActivation).
+    F1.h=max(F1.h,CtrlVar.ThickMin) ;
     LastReleased=Released;  % Maybe here I should consider the possibility that the mesh has not changed and that I can use again the previous LastReleased and LastActivated list?
     LastActivated=Activated;
     iCounter=1;
@@ -108,10 +119,20 @@ else   %  Thickness constraints used
         % F1.ub(BCs1.hPosNode)=F0.ub(BCs1.hPosNode);  % might help with convergence
         % F1.vb(BCs1.hPosNode)=F0.vb(BCs1.hPosNode);
 
+        % (14 Oct 2026) The uvh iteration may be ended early if free nodes have non-positive thickness (see SSTREAM_TransientImplicit),
+        % but only if a further active-set iteration is possible, so that the result of that solve is never accepted.
+        EarlyExitOption=true ;
+        if isfield(CtrlVar,"ActiveSet") && isfield(CtrlVar.ActiveSet,"EarlyExitOnNegativeThickness") ; EarlyExitOption=CtrlVar.ActiveSet.EarlyExitOnNegativeThickness ; end
+        CtrlVar.uvhEarlyExitNegativeThicknessAllowed = EarlyExitOption && (iActiveSetIteration < CtrlVar.ThicknessConstraintsItMax) && ~FinalSolveAfterCycle ;
         [UserVar,RunInfo,F1,l1,BCs1]=uvh2D(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l1,BCs1);
 
         StalledPass=false ;
+        EarlyExitPass=false ;   % (14 Oct 2026)
         if ~RunInfo.Forward.uvhConverged
+
+            % (14 Oct 2026) Was the iteration ended early because free nodes have non-positive thickness? The active set is then updated
+            % (these nodes are activated), and the iteration continued with the same time step, as for a stalled iteration.
+            EarlyExitPass = isfield(RunInfo.Forward,"uvhExitNegativeThickness") && RunInfo.Forward.uvhExitNegativeThickness ;
 
             % Did the iteration stall with a small residual? If so, reducing the time step is unlikely to help. The active set is
             % then updated instead (see below), and the iteration started again from the current iterate with the same time step.
@@ -121,10 +142,12 @@ else   %  Thickness constraints used
             StalledPass = isfield(RunInfo.Forward,"uvhStalled") && RunInfo.Forward.uvhStalled ...
                 && isfield(RunInfo.Forward,"uvhrForce") && RunInfo.Forward.uvhrForce < uvhStalledTol ;
 
-            if StalledPass
+            if EarlyExitPass
+                fprintf(" uvhRootFinding: The uvh iteration was ended because free nodes have non-positive ice thickness. The time step is not reduced. The active set is updated. \n")
+            elseif StalledPass
                 fprintf(" uvhRootFinding: The uvh iteration stalled with rForce=%g, which is below %g. The time step is not reduced. The active set is updated and the iteration continued from the current iterate with dt=%g. \n",RunInfo.Forward.uvhrForce,uvhStalledTol,F1.dt)
             else
-                [UserVar,RunInfo,F1,F0,l0,l1,BCs1,dt]=uvh2NotConvergent(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l0,l1,BCs1);
+                [UserVar,RunInfo,F1,F0,l0,l1,BCs1,dt]=uvh2NotConvergent(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l0,l1,BCs1,BCs1AtStartOfStep);
 
                 % The time step has been reduced. Continue with the reduced time step, both in the remaining solves in this function
                 % and on return. F1.dt is the master and CtrlVar.dt only a copy.
@@ -132,6 +155,10 @@ else   %  Thickness constraints used
             end
 
         end
+
+        % (15 Oct 2026) Keep the boundary conditions and multipliers of this solve, as the active set may be updated below without a
+        % further solve (if the maximum number of active-set iterations is reached).
+        BCsLastSolve=BCs1 ; lLastSolve=l1 ;
 
         if any(F1.h(BCs1.hPosNode) < CtrlVar.ThickMin)
 
@@ -180,24 +207,47 @@ else   %  Thickness constraints used
         %       the uvh solution and the active set are not consistence,
         %       i.e. the uvh solution was not obtained for the BCs in the active set.
         CtrlVarAS=CtrlVar ;
-        if StalledPass ; CtrlVarAS.ActiveSet.ReleaseAlpha=inf ; end    % a stalled solve has not converged and its multipliers are less reliable: no releases, only activations
+        if StalledPass || EarlyExitPass ; CtrlVarAS.ActiveSet.ReleaseAlpha=inf ; end    % a stalled solve has not converged and its multipliers are less reliable: no releases, only activations
         [UserVar,RunInfo,BCs1,~,isActiveSetModified,isActiveSetCyclical,Activated,Released]=ActiveSetUpdate(UserVar,RunInfo,CtrlVarAS,MUA,F1,l1,BCs1,iActiveSetIteration,LastReleased,LastActivated);
 
         LastReleased=Released;
         LastActivated=Activated;
         iActiveSetIteration=iActiveSetIteration+1;
 
-        if StalledPass && (~isActiveSetModified || isActiveSetCyclical)
+        if (StalledPass || EarlyExitPass) && (~isActiveSetModified || isActiveSetCyclical)
 
             % The solve stalled, but the active set can not be used to resolve this. Now reduce the time step.
             fprintf(" uvhRootFinding: The stalled uvh iteration can not be resolved by changing the active set. \n")
             dtBeforeReduction=F1.dt ;
-            [UserVar,RunInfo,F1,F0,l0,l1,BCs1,dt]=uvh2NotConvergent(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l0,l1,BCs1);
+            [UserVar,RunInfo,F1,F0,l0,l1,BCs1,dt]=uvh2NotConvergent(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l0,l1,BCs1,BCs1AtStartOfStep);
             F0.dt=F1.dt ;  CtrlVar.dt=F1.dt ;  dt=F1.dt ;
-            if F1.dt < dtBeforeReduction
-                continue      % solve again, now with the reduced time step
+            % (12 Nov 2026) Also continue if the solve converged with an increased grounding-line transition length (rescue branch 1 of
+            % uvh2NotConvergent, same time step and active set): the active set must now be updated for that solution.
+            if F1.dt < dtBeforeReduction || (isfield(RunInfo.Forward,"uvhTransitionLengthRescued") && RunInfo.Forward.uvhTransitionLengthRescued)
+                continue      % solve again, now with the reduced time step, or with the increased transition length
             end
 
+        end
+
+        % (25 Oct 2026) Deferred release (CtrlVar.ActiveSet.DeferReleases): if, after a converged solve, the update only releases nodes (no
+        % activations), the solution of that solve (with these nodes still at ThickMin) is accepted, and the active-set loop is left without
+        % a further solve. BCs1 has these nodes already released, so they are released at the start of the next time step. Their numbers are
+        % kept in RunInfo.Forward.ActiveSetDeferredReleases, so that ActiveSetInitialisation does not activate them again right away through
+        % the predictive activation. Releases are only deferred if, for all released nodes, the estimated thickening within the time step
+        % (see ActiveSetUpdate.m) is less than CtrlVar.ActiveSet.DeferReleasesMaxThickening*ThickMin.
+        DeferOption=isfield(CtrlVar,"ActiveSet") && isfield(CtrlVar.ActiveSet,"DeferReleases") && CtrlVar.ActiveSet.DeferReleases ;
+        if DeferOption && isActiveSetModified && ~isequal(isActiveSetCyclical,true) && isempty(Activated) && ~isempty(Released) ...
+                && ~StalledPass && ~EarlyExitPass && RunInfo.Forward.uvhConverged
+            Thickening=[] ; if isfield(RunInfo.Forward,"ActiveSetReleasedThickening") ; Thickening=RunInfo.Forward.ActiveSetReleasedThickening ; end
+            MaxThickening=inf ; if isfield(CtrlVar.ActiveSet,"DeferReleasesMaxThickening") ; MaxThickening=CtrlVar.ActiveSet.DeferReleasesMaxThickening ; end
+            if ~isempty(Thickening) && all(Thickening < MaxThickening*CtrlVar.ThickMin)
+                if isfield(MUA,"MeshKey") && ~isempty(MUA.MeshKey) ; Key=MUA.MeshKey ; else ; Key=MeshKey(MUA) ; end
+                RunInfo.Forward.ActiveSetDeferredReleases=struct("Nodes",Released(:),"TopologyKey",Key.Topology) ;
+                q=Thickening/CtrlVar.ThickMin ;
+                fprintf(CtrlVar.fidlog,' Deferred releases: %i nodes to be released at the start of the next time step, without a further solve. Estimated thickening/ThickMin (min|median|max)=(%g|%g|%g) \n',...
+                    numel(Released),min(q),median(q),max(q)) ;
+                break
+            end
         end
 
         if ~isActiveSetModified
@@ -230,7 +280,8 @@ else   %  Thickness constraints used
     % nodes where thickness still is too small. (9 Oct 2026) This can only happen if the active-set loop was left because the maximum
     % number of active-set iterations (CtrlVar.ThicknessConstraintsItMax) was reached. The last update of the active set is then
     % carried forward to the next time step.
-    ToBeActivated=setdiff(find(F1.h < CtrlVar.ThickMin),BCs1.hFixedNode) ;
+    ActTol=0 ; if isfield(CtrlVar,"ActiveSet") && isfield(CtrlVar.ActiveSet,"ActivationTolerance") ; ActTol=CtrlVar.ActiveSet.ActivationTolerance ; end   % (14 Oct 2026)
+    ToBeActivated=setdiff(find(F1.h < CtrlVar.ThickMin*(1-ActTol)),BCs1.hFixedNode) ;   % (14 Oct 2026) nodes within the activation tolerance are accepted
 
 
     if numel(ToBeActivated)>0
@@ -264,6 +315,23 @@ else   %  Thickness constraints used
 end
 
 
+
+%% (15 Oct 2026) Reactions of the thickness constraints as an output
+% F1.ah is the equivalent local mass-balance rate of all thickness constraints (active set, level set, and user-defined thickness
+% boundary conditions), positive where ice is added and negative where ice is removed (see ThicknessConstraintReactions.m). The total
+% rates at which mass is added and removed by the constraints (eg removed by calving downstream of a calving front) are stored in
+% RunInfo.Forward. This is a diagnostic quantity only.
+if ~isempty(BCsLastSolve)
+    try
+        [F1.ah,rhAll]=ThicknessConstraintReactions(CtrlVar,MUA,F1,BCsLastSolve,lLastSolve) ;
+        MassRate=-rhAll/F1.dt ;                                      % mass per time added (positive) or removed (negative) at each node
+        RunInfo.Forward.ThicknessConstraintsMassAdded(CtrlVar.CurrentRunStepNumber)=sum(MassRate(MassRate>0)) ;
+        RunInfo.Forward.ThicknessConstraintsMassRemoved(CtrlVar.CurrentRunStepNumber)=sum(MassRate(MassRate<0)) ;
+    catch ME
+        warning('uvhRootFinding:ThicknessConstraintReactions','Reactions of thickness constraints could not be calculated: %s',ME.message) ;
+        F1.ah=[] ;
+    end
+end
 
 RunInfo.Forward.uvhActiveSetIterations(CtrlVar.CurrentRunStepNumber)=iActiveSetIteration-1 ;
 RunInfo.Forward.uvhActiveSetCyclical(CtrlVar.CurrentRunStepNumber)=isActiveSetCyclical;

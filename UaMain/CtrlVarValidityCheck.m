@@ -1,7 +1,87 @@
 function CtrlVar=CtrlVarValidityCheck(CtrlVar)
 
+%% (2 Nov 2026) grounding-line transition, see Ua2D_DefaultParameters.m and GroundingLineTransitionLength.m
+if isfield(CtrlVar,"kH")
+    error("CtrlVarValidityCheck:kH","CtrlVar.kH is no longer used. Use CtrlVar.GroundingLineTransition.lmin=1/kH instead (the transition length of the grounding-line mask, in m; default 1 m).")
+end
+% (12 Nov 2026) If CtrlVar.GroundingLineTransition, or its field Rescue, was set as a whole in the user input (eg
+% CtrlVar.GroundingLineTransition=struct("lmin",1,"lmax",25,"c",0.5)), the Rescue fields are missing. These are then filled in with their
+% default values (Ua2D_DefaultParameters.m), so that the rescue by increasing the transition length (uvh2NotConvergent.m) is on by default.
+RescueFields=["isOn","k","MaxIncreases","ReturnToDefault"] ;
+if ~isfield(CtrlVar.GroundingLineTransition,"Rescue") || ~isstruct(CtrlVar.GroundingLineTransition.Rescue)
+    CtrlVar.GroundingLineTransition.Rescue=struct() ;
+end
+Missing=RescueFields(~isfield(CtrlVar.GroundingLineTransition.Rescue,RescueFields)) ;
+if ~isempty(Missing)
+    Defaults=Ua2D_DefaultParameters() ;
+    for I=1:numel(Missing)
+        CtrlVar.GroundingLineTransition.Rescue.(Missing(I))=Defaults.GroundingLineTransition.Rescue.(Missing(I)) ;
+    end
+    fprintf("CtrlVarValidityCheck: CtrlVar.GroundingLineTransition.Rescue.{%s} not defined, default values used. \n",strjoin(Missing,","))
+end
+GLT=CtrlVar.GroundingLineTransition ;
+if ~isscalar(GLT.lmin) || ~isfinite(GLT.lmin) || GLT.lmin<=0
+    error("CtrlVarValidityCheck:lmin","CtrlVar.GroundingLineTransition.lmin must be a positive, finite scalar.")
+end
+if ~isscalar(GLT.lmax) || isnan(GLT.lmax) || GLT.lmax<GLT.lmin
+    error("CtrlVarValidityCheck:lmax","CtrlVar.GroundingLineTransition.lmax must be a scalar not smaller than CtrlVar.GroundingLineTransition.lmin.")
+end
+if ~isscalar(GLT.c) || ~isfinite(GLT.c) || GLT.c<0
+    error("CtrlVarValidityCheck:c","CtrlVar.GroundingLineTransition.c must be a finite, non-negative scalar.")
+end
+if isfield(GLT,"Rescue")   % (12 Nov 2026) see uvh2NotConvergent.m (always true here, as missing fields have been filled in above)
+    R=GLT.Rescue ;
+    if ~isscalar(R.isOn) || ~(islogical(R.isOn) || isnumeric(R.isOn))
+        error("CtrlVarValidityCheck:RescueisOn","CtrlVar.GroundingLineTransition.Rescue.isOn must be a logical scalar.")
+    end
+    if ~isscalar(R.k) || ~isfinite(R.k) || R.k<=0
+        error("CtrlVarValidityCheck:Rescuek","CtrlVar.GroundingLineTransition.Rescue.k must be a positive, finite scalar.")
+    end
+    if ~isscalar(R.MaxIncreases) || ~isfinite(R.MaxIncreases) || R.MaxIncreases<0 || R.MaxIncreases~=round(R.MaxIncreases)
+        error("CtrlVarValidityCheck:RescueMaxIncreases","CtrlVar.GroundingLineTransition.Rescue.MaxIncreases must be a non-negative integer.")
+    end
+    if ~isscalar(R.ReturnToDefault) || ~(islogical(R.ReturnToDefault) || isnumeric(R.ReturnToDefault))
+        error("CtrlVarValidityCheck:RescueReturnToDefault","CtrlVar.GroundingLineTransition.Rescue.ReturnToDefault must be a logical scalar.")
+    end
+end
+
+%% (2 Nov 2026) the element-wise kH has been replaced by the nodal transition length (CtrlVar.GroundingLineTransition)
+if isfield(CtrlVar,"kHElementAlpha")
+    error("CtrlVarValidityCheck:kHElementAlpha","CtrlVar.kHElementAlpha is no longer used. The grounding-line transition is now set by CtrlVar.GroundingLineTransition.lmin, .lmax and .c (see Ua2D_DefaultParameters.m).")
+end
+
 %  Performs some basic validity checks on CtrlVar
 
+
+% (26 Oct 2026) the sliding law first: SlidingLawCode.m gives an informative error for former aliases ("W", "B", "C")
+SlidingLawCode(CtrlVar.SlidingLaw);
+
+% (1 Nov 2026) The uvh convergence criteria depend on rForce only (uvhResidualsCriteria.m). The previous fields are no longer in the
+% defaults, so if they are present they were set by the user: the force entries of the *WorkAndForceTolerances fields are then taken over
+% into CtrlVar.uvhDesiredForceTolerance and CtrlVar.uvhAcceptableForceTolerance, and the *WorkOrForceTolerances fields are ignored.
+OldUvhTol=["uvhDesiredWorkAndForceTolerances","uvhDesiredForceTolerance";"uvhAcceptableWorkAndForceTolerances","uvhAcceptableForceTolerance";
+           "hDesiredWorkAndForceTolerances","hDesiredForceTolerance";"hAcceptableWorkAndForceTolerances","hAcceptableForceTolerance";
+           "LSFDesiredWorkAndForceTolerances","LSFDesiredForceTolerance";"LSFAcceptableWorkAndForceTolerances","LSFAcceptableForceTolerance";
+           "uvDesiredWorkAndForceTolerances","uvDesiredForceTolerance";"uvAcceptableWorkAndForceTolerances","uvAcceptableForceTolerance"] ;   % (1 Nov 2026) also h, level set and uv
+for iOld=1:size(OldUvhTol,1)
+    if isfield(CtrlVar,OldUvhTol(iOld,1))
+        CtrlVar.(OldUvhTol(iOld,2))=CtrlVar.(OldUvhTol(iOld,1))(2) ;
+        warning("CtrlVarValidityCheck:uvhWorkTolerances","CtrlVar.%s is no longer used (1 Nov 2026): the convergence criteria depend on rForce only. Its force entry is used, ie CtrlVar.%s=%g. Set CtrlVar.%s instead.",OldUvhTol(iOld,1),OldUvhTol(iOld,2),CtrlVar.(OldUvhTol(iOld,2)),OldUvhTol(iOld,2))
+    end
+end
+for OldField=["uvhDesiredWorkOrForceTolerances","uvhAcceptableWorkOrForceTolerances","hDesiredWorkOrForceTolerances","hAcceptableWorkOrForceTolerances","LSFDesiredWorkOrForceTolerances","LSFAcceptableWorkOrForceTolerances","uvDesiredWorkOrForceTolerances","uvAcceptableWorkOrForceTolerances"]
+    if isfield(CtrlVar,OldField)
+        warning("CtrlVarValidityCheck:uvhWorkTolerances","CtrlVar.%s is no longer used (1 Nov 2026) and is ignored: the convergence criteria depend on rForce only (CtrlVar.*DesiredForceTolerance, CtrlVar.*AcceptableForceTolerance).",OldField)
+    end
+end
+
+% (31 Oct 2026) Evaluation of the mass balance at integration points (CtrlVar.MassBalance.Evaluation="-int-") has been removed: the mass
+% balance is always evaluated at the nodes, in the uvh and in the h (uv-h) assembly. A setting of "-node-" is accepted and has no effect.
+if isfield(CtrlVar,"MassBalance") && isfield(CtrlVar.MassBalance,"Evaluation") && contains(string(CtrlVar.MassBalance.Evaluation),"-int-")
+    error("CtrlVarValidityCheck:MassBalanceEvaluation", ...
+        "CtrlVar.MassBalance.Evaluation=""%s"": evaluating the mass balance at integration points is no longer available. The mass balance is always evaluated at the nodes. Remove this setting (eg from DefineInitialInputs.m).", ...
+        string(CtrlVar.MassBalance.Evaluation))
+end
 
 fn = fieldnames(CtrlVar.MustBe);
 for I=1:numel(fn)
@@ -69,7 +149,7 @@ if CtrlVar.InverseRun    % inverse step takes precedence over prognostic and dia
 end
 
 
-if CtrlVar.InverseRun  && contains(CtrlVar.SlidingLaw,["Coulomb","-C-"])
+if CtrlVar.InverseRun  && SlidingLawCode(CtrlVar.SlidingLaw)==3   % Coulomb
     fprintf("Inversion using %s sliding law is not possible!\n",CtrlVar.SlidingLaw)
     error('Ua:CtrlVarValidityCheck:InverseAdapt','CtrlVar not valid')
 end
@@ -92,6 +172,17 @@ else
         CtrlVar.TimeDependentRun=1;
     end
 
+end
+
+% (14 Oct 2026) The flags doDiagnostic/doPrognostic are (again) derived from TimeDependentRun here, as TimeDependentRun may have been
+% modified above based on CtrlVar.ForwardTimeIntegration. Previously they were only set before that modification, and could then be
+% inconsistent with TimeDependentRun (only used for printing information about the run, see PrintRunInfo.m).
+if CtrlVar.TimeDependentRun
+    CtrlVar.doDiagnostic=0  ;
+    CtrlVar.doPrognostic=1 ;
+else
+    CtrlVar.doDiagnostic=1  ;
+    CtrlVar.doPrognostic=0 ;
 end
 
 % Again, if inverse run, the modify accordingly
@@ -282,7 +373,7 @@ if CtrlVar.InverseRun
 
 
 
-    if contains(CtrlVar.Inverse.MinimisationMethod,'Hessian')
+    if contains(CtrlVar.Inverse.MinimisationMethod,'HessianBased')   % (not -UaOptimisation-HessianVectorBased-)
 
         CtrlVar.Inverse.AdjointGradientPreMultiplier='I';
 
@@ -403,6 +494,17 @@ if CtrlVar.InverseRun
     CtrlVar.Inverse.MinimisationMethod="-"+ CtrlVar.Inverse.MinimisationMethod+"-"; 
     CtrlVar.Inverse.MinimisationMethod=replace(CtrlVar.Inverse.MinimisationMethod,"--","-");
 
+% (15 November 2026) "-UaOptimisation-NewtonCG-" was renamed "-UaOptimisation-HessianVectorBased-" (settings in CtrlVar.Inverse.HessianVectorBased,
+% previously CtrlVar.Inverse.NewtonCG). The previous name is still accepted.
+if CtrlVar.Inverse.MinimisationMethod=="-UaOptimisation-NewtonCG-"
+    CtrlVar.Inverse.MinimisationMethod="-UaOptimisation-HessianVectorBased-";
+    fprintf("CtrlVarValidityCheck: -UaOptimisation-NewtonCG- has been renamed -UaOptimisation-HessianVectorBased-.\n")
+end
+if isfield(CtrlVar.Inverse,"NewtonCG") && isstruct(CtrlVar.Inverse.NewtonCG)
+    fn=fieldnames(CtrlVar.Inverse.NewtonCG);
+    for k=1:numel(fn) ; CtrlVar.Inverse.HessianVectorBased.(fn{k})=CtrlVar.Inverse.NewtonCG.(fn{k}) ; end
+end
+
   
     if ~ismember(CtrlVar.Inverse.MinimisationMethod,CtrlVar.Inverse.MinimisationMethodOptions)
 
@@ -455,6 +557,19 @@ if CtrlVar.InverseRun
             CtrlVar.Inverse.RieszMapGradient=false;                             % Newton system is metric free
             CtrlVar.Inverse.CholeskyMappingOfCostFunctionAndGradient=false;     % Ua HessianBased approach knows about the metric
             CtrlVar.Inverse.BoxTransform=false;                                 % no box transform with Hessian, in fact the Ua Hessian solver can't really deal with box constraints at all... :-(
+
+        case "-UaOptimisation-HessianVectorBased-"
+
+            % (15 November 2026) inexact Newton with Hessian-vector products, see UaOptimisationHessianVectorBased.m. The gradient is not Riesz mapped,
+            % the metric G is used as the preconditioner in the CG solution of the Newton system. Box constraints through the box transform.
+            CtrlVar.Inverse.RieszMapGradient=false;
+            CtrlVar.Inverse.CholeskyMappingOfCostFunctionAndGradient=false;
+            % box constraints either imposed explicitly (projected Newton, default) or through the box transform
+            if isfield(CtrlVar.Inverse,"HessianVectorBased") && isfield(CtrlVar.Inverse.HessianVectorBased,"Bounds") && CtrlVar.Inverse.HessianVectorBased.Bounds=="-BoxTransform-"
+                CtrlVar.Inverse.BoxTransform=true;
+            else
+                CtrlVar.Inverse.BoxTransform=false;
+            end
 
         case "-MatlabOptimisation-HessianBased-"
 
@@ -688,6 +803,29 @@ if contains(lower(CtrlVar.Inverse.Regularize.Field),'cov')
 
 end
 
+
+% (13 Oct 2026) CtrlVar.LevelSetEvolution is compared case-independently; any spelling of "-prescribed-" is normalised.
+if isfield(CtrlVar,'LevelSetEvolution') && strcmpi(CtrlVar.LevelSetEvolution,"-prescribed-")
+    CtrlVar.LevelSetEvolution="-prescribed-";
+end
+% (14 Oct 2026) Predictive activation without a positive ReleaseAlpha can increase the number of non-linear iterations.
+if isfield(CtrlVar,'ActiveSet') && isfield(CtrlVar.ActiveSet,'PredictiveActivation') && CtrlVar.ActiveSet.PredictiveActivation && isfield(CtrlVar.ActiveSet,'ReleaseAlpha') && CtrlVar.ActiveSet.ReleaseAlpha<=0
+    fprintf(' Note: CtrlVar.ActiveSet.PredictiveActivation=true is best used together with CtrlVar.ActiveSet.ReleaseAlpha>0 (default 1e-3). With ReleaseAlpha=0 it may increase the number of non-linear iterations.\n')
+end
+% (15 Oct 2026) CtrlVar.uvhMinimisationQuantity and CtrlVar.uvMinimisationQuantity have been removed; the force residual is always used.
+for fld=["uvhMinimisationQuantity","uvMinimisationQuantity"]
+    if isfield(CtrlVar,fld)
+        if string(CtrlVar.(fld))~="Force Residuals"
+            fprintf(' Note: CtrlVar.%s is no longer used. The force residual is always used as the merit function in the line search.\n',fld)
+        end
+        CtrlVar=rmfield(CtrlVar,fld);
+    end
+end
+% (13 Oct 2026) CtrlVar.LevelSetMinIceThickness is no longer used. Downstream of calving fronts the ice thickness is set to CtrlVar.ThickMin.
+if isfield(CtrlVar,'LevelSetMinIceThickness')
+    fprintf(' Note: CtrlVar.LevelSetMinIceThickness is no longer used, and is ignored. Downstream of calving fronts the ice thickness is set to CtrlVar.ThickMin=%g.\n',CtrlVar.ThickMin)
+    CtrlVar=rmfield(CtrlVar,'LevelSetMinIceThickness');
+end
 
 % (10 Oct 2026) Automated time stepping based on the time-discretisation error
 if ~isfield(CtrlVar,'AdaptiveTimeSteppingMethod')

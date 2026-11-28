@@ -3,6 +3,8 @@
 
 function dIdC=dIdCq(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y)
 
+kHe=IntegrationPointkH(CtrlVar,MUA,F) ;   % (2 Nov 2026) kH=1/l at the integration points (Nele x nip, or the scalar 1/lmin), consistent with the uv assembly
+
 narginchk(7,7)
 
 %% Calculates the vector quantity:
@@ -236,7 +238,7 @@ vnod=reshape(F.vb(MUA.connectivity,1),MUA.Nele,MUA.nod);
 Cnod=reshape(F.C(MUA.connectivity,1),MUA.Nele,MUA.nod);
 mnod=reshape(F.m(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-if CtrlVar.SlidingLaw=="Budd"
+if SlidingLawCode(CtrlVar.SlidingLaw)==2   % Budd (all aliases)
     qnod=reshape(F.q(MUA.connectivity,1),MUA.Nele,MUA.nod);
 else
     qnod=mnod*0 ;  % just to avoid asking this again within a loop
@@ -299,7 +301,7 @@ for Iint=1:MUA.nip
     % interpolating a nodal h_f, which differs when the density varies horizontally.
     hfint=F.rhow*Hint./rhoint;
     %hfint=(Sint-Bint)*F.rhow./rhoint;
-    Heint = HeavisideApprox(CtrlVar.kH,hint-hfint,CtrlVar.Hh0);
+    Heint = HeavisideApprox(kHe(:,min(Iint,end)),hint-hfint,CtrlVar.Hh0);
     %
     % dF/dC=dtaux/dC uAdjoint + dtauy/dC vAdjoint
     %
@@ -308,14 +310,11 @@ for Iint=1:MUA.nip
     % beta2= (C+CtrlVar.Czero).^(-1./m).*(sqrt(ub.*ub+vb.*vb+CtrlVar.SpeedZero^2)).^(1./m-1) ;
     %
 
-    % setting this CtrlVar field to true ensures that BasalDrag.m returns the (point) derivative
-    CtrlVar.Inverse.dFuvdClambda=true;
-    Ctemp= ...
-        BasalDrag(CtrlVar,MUA,Heint,[],hint,Bint,Hint,rhoint,F.rhow,uint,vint,Cint,mint,[],[],[],[],[],[],[],[],qint,F.g,mukint,V0int);
+    % (26 Oct 2026) dbeta/dC at the integration points, see BasalDragdC.m
+    Ctemp=BasalDragdC(CtrlVar,Heint,hint,Hint,rhoint,F.rhow,F.g,uint,vint,Cint,mint,qint,mukint,V0int);
 
     Ctemp = Ctemp.*dCeffdC ;   % chain rule to nodal C, this is related to the smooth clipping of C towards Cmin
 
-    CtrlVar.Inverse.dFuvdClambda=false;
 
 
 

@@ -4,7 +4,7 @@
 function PrintRunInfo(CtrlVar)
 
 fprintf(CtrlVar.fidlog,'\n \n');
-fprintf(CtrlVar.fidlog,' **************************    %ca version: 7 October 2026 (alpha)  ********************** \n',218);
+fprintf(CtrlVar.fidlog,' *************************   %ca version: 28 November, 2026   (alpha)  *********************** \n',218);
 fprintf(CtrlVar.fidlog,'    Run starts at %s  \n ',datetime);
 fprintf(CtrlVar.fidlog,'   Experiment: %s  \n ',CtrlVar.Experiment);
 
@@ -13,6 +13,7 @@ if CtrlVar.doInverseStep
         fprintf(CtrlVar.fidlog,'   Inverse-modelling restart run.  \n ');
     else
         fprintf(CtrlVar.fidlog,'   Inverse-modelling run.  \n ');
+
     end
     
     fprintf('\tCtrlVar.Inverse.MinimisationMethod=''%s''\n' ,CtrlVar.Inverse.MinimisationMethod)
@@ -24,8 +25,7 @@ if CtrlVar.doInverseStep
     
 end
 
-
-if  CtrlVar.doDiagnostic
+if  ~CtrlVar.TimeDependentRun && ~CtrlVar.InverseRun   % (14 Oct 2026) based on TimeDependentRun, not on doDiagnostic
     if CtrlVar.Restart
         fprintf(CtrlVar.fidlog,'   Time-independent restart run.  \n ');
     else
@@ -34,7 +34,7 @@ if  CtrlVar.doDiagnostic
 end
 
 
-if  CtrlVar.doPrognostic
+if  CtrlVar.TimeDependentRun && ~CtrlVar.InverseRun    % (14 Oct 2026) based on TimeDependentRun, not on doPrognostic
     if CtrlVar.Restart
         fprintf(CtrlVar.fidlog,'   Time-dependent restart run.  \n ');
     else
@@ -48,7 +48,7 @@ if  status==0
     fprintf('   Running on: %s ',hostname)
 end
 
-fprintf(CtrlVar.fidlog,'********************************************************************************** \n \n');
+fprintf(CtrlVar.fidlog,'************************************************************************************** \n \n');
 
 
 end

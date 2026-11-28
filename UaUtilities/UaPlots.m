@@ -91,6 +91,7 @@ arguments
     options.MeshColor char="k"
     options.logColorbar=false;
     options.Plot string = ""
+    options.BalancedColorMap logical = false 
 
 
     % options.ColorMap double=othercolor('YlGnBu6',1028)
@@ -278,6 +279,13 @@ else
 
     switch options.Plot
 
+        case {"-mesh-","mesh"}
+
+            CtrlVar.WhenPlottingMesh_PlotMeshBoundaryCoordinatesToo=0;
+            PlotMuaMesh(CtrlVar,MUA,nan,options.MeshColor) ;
+            hold on
+            lg=legend(Interpreter="latex");
+
         case {"B","-B-"}
 
 
@@ -426,7 +434,7 @@ else
 
             [~,~,~,~,~,~,~,~,~,eta]=CalcNodalStrainRatesAndStresses(CtrlVar,[],MUA,F) ;
 
-            % e(e<0)=eps ; % the projection onto nodes does not preserve positivy
+            % e(e<0)=eps ; % the projection onto nodes does not preserve positivy 
             [~,cbar]=PlotMeshScalarVariable(CtrlVar,MUA,eta);
             title(cbar,"(kPa yr)",Interpreter="latex")
             title(sprintf("effective viscosity eta at t=%g",CtrlVar.time),Interpreter="latex")
@@ -495,15 +503,42 @@ end
 
 
 if options.PlotGroundingLines
-    if isfield(F,"GF")
-        [xGL,yGL]=PlotGroundingLines(CtrlVar,MUA,F.GF,[],[],[],color=options.GroundingLineColor,DisplayName="Grounding lines");
-    elseif isfield(F.GF,"node")
-        [xGL,yGL]=PlotGroundingLines(CtrlVar,MUA,F.GF.node,[],[],[],color=options.GroundingLineColor,DisplayName="Grounding lines");
+    CtrlVar.DisplayName="Grounding lines";
+
+    % if isfield(F,"GF")
+    %     [xGL,yGL]=PlotGroundingLines(CtrlVar,MUA,F.GF,[],[],[],color=options.GroundingLineColor);
+    % elseif isfield(F.GF,"node")
+    %     [xGL,yGL]=PlotGroundingLines(CtrlVar,MUA,F.GF.node,[],[],[],color=options.GroundingLineColor);
+    % end
+
+    % New approach to plotting the grounding line (thanks to Deborah Rhee for this suggestion)
+
+    if isfield(F,"h") || isprop(F,"h") ...
+            && isfield(F,"S") || isprop(F,"S") ...
+            && isfield(F,"B") || isprop(F,"B") ...
+            && isfield(F,"rhow") || isprop(F,"rhow") ...
+            && isfield(F,"rho") || isprop(F,"rho")  ...
+            && ~isempty(F.h) && ~isempty(F.S) && ~isempty(F.B) && ~isempty(F.rho)
+
+        hgl=F.rhow*(F.S-F.B)./F.rho;
+        gf=F.h-hgl ;
+        if numel(gf)==MUA.Nnodes
+            CtrlVar.DisplayName="Grounding lines";
+            [xGL,yGL]=PlotGroundingLines(CtrlVar,MUA,gf,[],[],[],color=options.GroundingLineColor);
+            CtrlVar.DisplayName=[];
+        end
     end
+
 end
 
+
+
+
+
 if options.PlotCalvingFronts
+    CtrlVar.DisplayName="Calving Fronts"; 
     [xCF,yCF]=PlotCalvingFronts(CtrlVar,MUA,F,color=options.CalvingFrontColor);
+    CtrlVar.DisplayName=[];
 end
 
 
@@ -546,6 +581,13 @@ end
 
 axis tight
 subtitle(sprintf("$t=%g \\quad  \\Delta t$=%g ",F.time,F.dt),Interpreter="latex")
+
+
+if  options.BalancedColorMap
+    CM=cmocean('-balanced',25,'pivot',0) ; 
+    colormap(CM);
+end
+
 
 if ~nargout   % A trick to suppress any function output if no output requested. No need to suppress output using ;
     clearvars cbar

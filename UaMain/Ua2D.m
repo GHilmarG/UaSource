@@ -11,10 +11,6 @@ elseif nargin==1
 end
 
 
-
-SetUaPath() %%
-
-
 warning('off','MATLAB:triangulation:PtsNotInTriWarnId')
 warning('off','MATLAB:decomposition:SaveNotSupported')
 warning('off','MATLAB:decomposition:genericError')
@@ -37,13 +33,9 @@ InvFinalValues=InversionValues;
 RunInfo.Forward.AdaptiveTimeSteppingTimeStepModifiedForOutputs=0;
 
 %% Initialize run-time and cpu-time variables
-RunInfo.WallTime.tic=datetime("now",Format="dd:hh:mm:ss.SSS");
-RunInfo.WallTime.toc=datetime("now",Format="dd:hh:mm:ss.SSS");
-RunInfo.WallTime.Total=duration(RunInfo.WallTime.toc-RunInfo.WallTime.tic,Format="dd:hh:mm:ss.SSS") ;
-
-RunInfo.CPU.tic=duration(0,0,cputime,Format="dd:hh:mm:ss.SSS") ;
-RunInfo.CPU.toc=duration(0,0,cputime,Format="dd:hh:mm:ss.SSS") ;
-RunInfo.CPU.Total=RunInfo.CPU.toc-RunInfo.CPU.tic;
+% (12 Nov 2026) The tic values of this session are kept, as in restart runs RunInfo is replaced by the one in the restart file (see below).
+RunInfo=RestartTimers(RunInfo) ;
+SessionTimers=struct("Wall",RunInfo.WallTime.tic,"CPU",RunInfo.CPU.tic) ;
 %%
 
 
@@ -262,20 +254,13 @@ CtrlVar=SetSmoothFloorWidths(CtrlVar,F);
 F0=F;
 
 %% CPU and wall-time RunInfo variables
-if isempty(RunInfo.WallTime.tic)
-    RunInfo.WallTime.tic=datetime("now",Format="dd:hh:mm:ss.SSS");
-end
-RunInfo.WallTime.toc=datetime("now",Format="dd:hh:mm:ss.SSS");
-if isempty(RunInfo.WallTime.Total)
-    RunInfo.WallTime.Total=RunInfo.WallTime.toc-RunInfo.WallTime.tic;
-else
-    RunInfo.WallTime.Total=RunInfo.WallTime.Total+RunInfo.WallTime.toc-RunInfo.WallTime.tic;
-end
-RunInfo.WallTime.tic=datetime("now",Format="dd:hh:mm:ss.SSS");
-
-RunInfo.CPU.toc=duration(0,0,cputime,Format="dd:hh:mm:ss.SSS") ;
-RunInfo.CPU.Total= RunInfo.CPU.Total+RunInfo.CPU.toc-RunInfo.CPU.tic;
-RunInfo.CPU.tic=duration(0,0,cputime,Format="dd:hh:mm:ss.SSS") ;
+% (12 Nov 2026) In restart runs RunInfo has been read from the restart file, with the wall-time and CPU totals of the previous runs, and
+% the totals accumulate over the chain of restart runs. The intervals are, however, measured from the start of this run: the tic values in
+% the restart file are those of the session that wrote it, and using them added the time between the runs to the wall-time total, and the
+% difference between the cputime of two different MATLAB processes to the CPU total.
+RunInfo.WallTime.tic=SessionTimers.Wall ;
+RunInfo.CPU.tic=SessionTimers.CPU ;
+RunInfo=UpdateTotalTimes(RunInfo) ;
 
 
 %%
@@ -305,7 +290,6 @@ if CtrlVar.doInverseStep   % -inverse
 
     fprintf('\n =========================   Inverting for model parameters. =========================  \n')
 
-    CtrlVar.Parallel.BuildWorkers=true;
     MUA=UpdateMUA(CtrlVar,MUA);
 
     RunInfo.CPU.Inversion=tic;
@@ -319,6 +303,7 @@ if CtrlVar.doInverseStep   % -inverse
     F.n=InvFinalValues.n ;
 
 
+    F.lGL=[] ;   % (2 Nov 2026) diagnostic uv solve: scalar transition length lmin of the grounding-line mask
     [UserVar,RunInfo,F,l]= uv(UserVar,RunInfo,CtrlVar,MUA,BCs,F,l);
     [UserVar,F.dhdt]=dhdtExplicit(UserVar,CtrlVar,MUA,F,BCs);
 
@@ -451,7 +436,7 @@ while 1
  
     
     %% [------------------adapt mesh    adaptive meshing,  adapt mesh, adapt-mesh
-    if CtrlVar.AdaptMesh || CtrlVar.FEmeshAdvanceRetreat || CtrlVar.ManuallyDeactivateElements || CtrlVar.LevelSetMethodAutomaticallyDeactivateElements
+    if CtrlVar.AdaptMesh || CtrlVar.ManuallyDeactivateElements || CtrlVar.LevelSetMethodAutomaticallyDeactivateElements
         
        
         %[UserVar,RunInfo,MUA,BCs,F,l]=AdaptMesh(UserVar,RunInfo,CtrlVar,MUA,BCs,F,l);
@@ -550,9 +535,9 @@ while 1
         RunInfo.Message="-RunStepLoop- Diagnostic step. Solving for velocities.";
         CtrlVar.RunInfoMessage=RunInfo.Message;
 
-        CtrlVar.Parallel.BuildWorkers=true;
         MUA=UpdateMUA(CtrlVar,MUA);
 
+        F.lGL=[] ;   % (2 Nov 2026) diagnostic uv solve: scalar transition length lmin of the grounding-line mask
         [UserVar,RunInfo,F,l]= uv(UserVar,RunInfo,CtrlVar,MUA,BCs,F,l);
 
 
@@ -610,9 +595,9 @@ while 1
                 fprintf(CtrlVar.fidlog,' initial diagnostic step at t=%-.15g \n ',CtrlVar.time);
 
 
-                CtrlVar.Parallel.BuildWorkers=true;
                 MUA=UpdateMUA(CtrlVar,MUA);
 
+                F.lGL=[] ;   % (2 Nov 2026) diagnostic uv solve: scalar transition length lmin of the grounding-line mask
                 [UserVar,RunInfo,F0,l]= uv(UserVar,RunInfo,CtrlVar,MUA,BCs,F,l);
                 % F0 : F calculated at current time step t=t0
                 %  F : Here F is the initial guess for F at time step t1=t0+ dt
@@ -738,7 +723,6 @@ while 1
 
 
 
-            CtrlVar.Parallel.BuildWorkers=true;
             MUA=UpdateMUA(CtrlVar,MUA);
 
        
@@ -757,6 +741,8 @@ while 1
                 fprintf(" The uvh solve did not converge with the original time step. The time step was reduced from dt=%g to dt=%g. \n",dtBeforeUvhSolve,F.dt) ;
             end
             RunInfo.Forward.dt(CtrlVar.CurrentRunStepNumber)=F.dt ;    % record the time step that was actually used
+            [RunInfo.Forward.GLCourantMedian(CtrlVar.CurrentRunStepNumber,1),RunInfo.Forward.GLCourantP90(CtrlVar.CurrentRunStepNumber,1),RunInfo.Forward.GLCourantMax(CtrlVar.CurrentRunStepNumber,1)]=...
+                GroundingLineCourantNumber(CtrlVar,MUA,F0,F) ;   % (2 Nov 2026) grounding-line Courant number of the time step
           
 
             isConvergedWithoutWTSHTF=RunInfo.Forward.uvhConverged;   % (10 Oct 2026)
@@ -773,6 +759,7 @@ while 1
             % Recalculating geometry based on flotation not really needed here because uvh
             % does this implicitly.
             [F.b,F.s,F.h,F.GF]=Calc_bs_From_hBS(CtrlVar,MUA,F.h,F.S,F.B,F.rho,F.rhow);
+            F=UpdateSuppressedThickening(CtrlVar,MUA,F,BCs,RunInfo) ;   % (31 Oct 2026) once per accepted time step, for the cumulative release criterion
             % (10 Oct 2026) Estimate of the time-discretisation error of h (if CtrlVar.TimeDiscretisationErrorEstimate.Use). This must be done
             % before F0 and Fm1 are updated. Not done if the uvh solve only converged through WTSHTF.
             if isConvergedWithoutWTSHTF
@@ -815,41 +802,20 @@ while 1
 
 
 
-            CtrlVar.Parallel.BuildWorkers=true;
             MUA=UpdateMUA(CtrlVar,MUA);
-
-
-      
-            if  CtrlVar.Compare_uvh_uv2h_CPUtimes
-
-                % Comparing CPU times between -uvh- and -uv-h- solves. Note that I here use F=F0 as initial "guess" for F in both cases.
-                %
-
-                tCPUuv2h=tic;
-                [UserVar,RunInfo,F,F0,l,BCs]= uvhSemiImplicit(UserVar,RunInfo,CtrlVar,MUA,F0,F,l,BCs) ;
-                tCPUuv2h=toc(tCPUuv2h) ;
-
-
-                tCPUuvh=tic;
-                [UserVar,RunInfo,F,l,BCs,dt]=uvh(UserVar,RunInfo,CtrlVar,MUA,F0,F,l,l,BCs);
-                tCPUuvh=toc(tCPUuvh) ;
-
-
-                fprintf("\n\n======> Comparing -uh-h- and -uyvh- CPU times : \n")
-                fprintf("\t \t uv-h in %f sec \n",tCPUuv2h)
-                fprintf("\t \t  uvh in %f sec \n",tCPUuvh)
-
-            end
 
 
 
             hPosNodeStartOfStep=BCs.hPosNode;   % (10 Oct 2026) active set at the start of the time step, see TimeDiscretisationErrorEstimate.m
             [UserVar,RunInfo,F,F0,l,BCs]= uvhSemiImplicit(UserVar,RunInfo,CtrlVar,MUA,F0,F,l,BCs) ;
+            [RunInfo.Forward.GLCourantMedian(CtrlVar.CurrentRunStepNumber,1),RunInfo.Forward.GLCourantP90(CtrlVar.CurrentRunStepNumber,1),RunInfo.Forward.GLCourantMax(CtrlVar.CurrentRunStepNumber,1)]=...
+                GroundingLineCourantNumber(CtrlVar,MUA,F0,F) ;   % (2 Nov 2026) grounding-line Courant number of the time step
 
             CtrlVar.InitialDiagnosticStep=0;
 
             CtrlVar.time=CtrlVar.time+CtrlVar.dt; 
             F.time=CtrlVar.time ;  F.dt=CtrlVar.dt ;
+            F=UpdateSuppressedThickening(CtrlVar,MUA,F,BCs,RunInfo) ;   % (31 Oct 2026) once per accepted time step (not in each h solve of the uv-h iteration)
             if RunInfo.Forward.uvhConverged   % (10 Oct 2026) estimate of the time-discretisation error of h, see above
                 [RunInfo,F]=TimeDiscretisationErrorEstimate(CtrlVar,RunInfo,MUA,F0,F,Fm1,BCs,hPosNodeStartOfStep);
             end
@@ -978,16 +944,7 @@ if CtrlVar.PlotWaitBar ;     multiWaitbar('CloseAll'); end
 
 
 %% updating wall-time and cpu-time variables
-
-
-RunInfo.WallTime.toc=datetime("now",Format="dd:hh:mm:ss.SSS");
-RunInfo.WallTime.Total=duration(RunInfo.WallTime.Total+RunInfo.WallTime.toc-RunInfo.WallTime.tic,Format="dd:hh:mm:ss.SSS");
-RunInfo.WallTime.tic=datetime("now",Format="dd:hh:mm:ss.SSS");
-
-
-RunInfo.CPU.toc=duration(0,0,cputime,Format="dd:hh:mm:ss.SSS") ;
-RunInfo.CPU.Total=RunInfo.CPU.Total+RunInfo.CPU.toc-RunInfo.CPU.tic; % increment in CPU time since last tic added to total sum
-RunInfo.CPU.tic=duration(0,0,cputime,Format="dd:hh:mm:ss.SSS") ;      % reset the CPU tic variable
+RunInfo=UpdateTotalTimes(RunInfo) ;   % (12 Nov 2026) see UaRunInfo.m
 %%
 
 if CtrlVar.fidlog~= 1 ; fclose(CtrlVar.fidlog); end

@@ -65,8 +65,8 @@ else
 end
 
 
-if CtrlVar.MUA.AssemblyPattern.uv || CtrlVar.MUA.AssemblyPattern.uvh
-    [MUA.uvAssemblyPattern,MUA.uvhAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
+if CtrlVar.MUA.AssemblyPattern.uv || CtrlVar.MUA.AssemblyPattern.uvh || (isfield(CtrlVar.MUA.AssemblyPattern,"h") && CtrlVar.MUA.AssemblyPattern.h)
+    [MUA.uvAssemblyPattern,MUA.uvhAssemblyPattern,MUA.hAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);   % (31 Oct 2026) and the h pattern
 end
 
 
@@ -123,6 +123,16 @@ if CtrlVar.Parallel.uvAssembly.spmd.isOn || CtrlVar.Parallel.uvhAssembly.spmd.is
 
     MUA.workers=BuildMuaWorkers(CtrlVar,MUA,MUA.workers) ;
 
+end
+
+% (17 Oct 2026) key of the mesh (see MeshKey.m), used by UpdateMUA.m to detect changes of the mesh
+MUA.MeshKey=MeshKey(MUA);
+
+% (26 Oct 2026) the key of the worker data, if built (see MuaWorkersKey.m and UpdateMUA.m)
+if isempty(MUA.workers)
+    MUA.workersKey=[];
+else
+    MUA.workersKey=MuaWorkersKey(MUA.MeshKey,MUA,numel(MUA.workers));
 end
 
 

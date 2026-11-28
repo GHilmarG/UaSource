@@ -230,7 +230,7 @@ Kuv=[] ;
 
 
 CtrlVar.uvAssembly.ZeroFields=true;   CtrlVar.uvMatrixAssembly.Ronly=true ;
-% fext0=KRTFgeneralBCs(CtrlVar,MUA,F);            % RHS with velocities set to zero, i.e. only external forces
+
 [RunInfo,fext0]=uvMatrixAssembly(RunInfo,CtrlVar,MUA,F,BCs);   % RHS with velocities set to zero, i.e. only external forces
 %% New normalization idea, 10 April 2023
 % set (ub,vb) to zero, except where BCs imply otherwise, ie make the iterate feasible
@@ -246,10 +246,10 @@ CtrlVar.uvAssembly.ZeroFields=true;   CtrlVar.uvMatrixAssembly.Ronly=true ;
 
 
 CtrlVar.uvAssembly.ZeroFields=false;   CtrlVar.uvMatrixAssembly.Ronly=true ;
-% Ruv=KRTFgeneralBCs(CtrlVar,MUA,F);
+
 [RunInfo,Ruv]=uvMatrixAssembly(RunInfo,CtrlVar,MUA,F,BCs);  % RHS with calculated velocities, i.e. difference between external and internal forces
 
-RunInfo.CPU.Solution.uv=0;
+% (12 Nov 2026) RunInfo.CPU.Solution.uv is no longer reset here: like the other timers it is the cumulative time over the run.
 
 
 
@@ -261,7 +261,7 @@ gamma=0 ; [r,UserVar,RunInfo,rForce]=Func(gamma);
 rWork=0 ; % I set rWork to zero to disable it as initial criterion
 gamma=1;
 
-iteration=0;  ResidualReduction=1e10;
+iteration=0;  ResidualReduction=1e10;  rRatioVector=zeros(3,1);   % (1 Nov 2026) for the stagnation test below
 
 BackTrackInfo.iarm=nan;
 while true
@@ -308,14 +308,14 @@ while true
 
 
         CtrlVar.uvAssembly.ZeroFields=false;   CtrlVar.uvMatrixAssembly.Ronly=false;
-        % [Ruv,Kuv,~,~]=KRTFgeneralBCs(CtrlVar,MUA,F);
+  
         [RunInfo,Ruv,Kuv]=uvMatrixAssembly(RunInfo,CtrlVar,MUA,F,BCs);
         dAtilde=[];
 
     else
 
         CtrlVar.uvAssembly.ZeroFields=false;   CtrlVar.uvMatrixAssembly.Ronly=1;
-        % Ruv=KRTFgeneralBCs(CtrlVar,MUA,F);
+  
         [RunInfo,Ruv]=uvMatrixAssembly(RunInfo,CtrlVar,MUA,F,BCs);
 
         CtrlVar.NRuvIncomplete=1;
@@ -349,11 +349,13 @@ while true
     end
 
     tSolution=tic;
+    % (17 Oct 2026) structural sparsity pattern of the mesh, used by PARDISO (see UaPardisoSolve.m)
+    if isfield(MUA,"uvAssemblyPattern") ; uvPattern=MUA.uvAssemblyPattern ; else ; uvPattern=[] ; end
 
     if CtrlVar.Solver.isUpperLeftBlockMatrixSymmetrical
-        [sol,dl,dAtilde]=solveKApeSymmetric(Kuv,L,frhs,grhs,[dub;dvb],dl,CtrlVar,dAtilde);
+        [sol,dl,dAtilde]=solveKApeSymmetric(Kuv,L,frhs,grhs,[dub;dvb],dl,CtrlVar,dAtilde,uvPattern);
     else
-        [sol,dl,dAtilde]=solveKApe(Kuv,L,frhs,grhs,[dub;dvb],dl,CtrlVar,dAtilde);
+        [sol,dl,dAtilde]=solveKApe(Kuv,L,frhs,grhs,[dub;dvb],dl,CtrlVar,dAtilde,uvPattern);
     end
 
     RunInfo.CPU.Solution.uv=toc(tSolution)+RunInfo.CPU.Solution.uv;
@@ -367,11 +369,28 @@ while true
 
     %% Residuals , at gamma=0;
     Func=@(gamma) CalcCostFunctionNR(UserVar,RunInfo,CtrlVar,MUA,gamma,F,fext0,L,l,cuv,dub,dvb,dl) ;
-    gamma=0 ; [r0,UserVar,RunInfo,rForce0,rWork0,D20]=Func(gamma);
+    % (15 Oct 2026) The residual measures at gamma=0 are calculated from the residual assembled above (frhs, grhs), without a further
+    % assembly. (Previously Func(0), ie a further assembly of the same residual.)
+    LineSearchMethod="rLineminUa3" ;
+
+    if isfield(CtrlVar,"NewtonLineSearch") && isfield(CtrlVar.NewtonLineSearch,"Method")
+        LineSearchMethod=string(CtrlVar.NewtonLineSearch.Method) ;
+    end
+
+    if LineSearchMethod=="rLineminUa2"   % the previous implementation, including a further assembly of the residual at gamma=0 (for comparison only)
+        gamma=0 ; [r0,UserVar,RunInfo,rForce0,rWork0,D20]=Func(gamma);
+    else
+        gamma=0 ; [rForce0,rWork0,D20]=uvResidualMeasures(frhs,grhs,fext0,dub,dvb,dl) ; r0=rForce0 ;
+    end
 
     if iteration==1
         %           special case to check if initial state was already within tolerance
-        ResidualsCriteria=uvResidualsCriteria(CtrlVar,rForce0,rWork0,iteration,1) ;  % here I set gamma as an input to one, i.e. as if I had take a full step
+        % (14 Nov 2026) Pass the number of completed iterations, i.e. iteration-1=0, as no Newton update has been made yet. Previously
+        % 'iteration' (=1) was passed, which satisfied iteration>=CtrlVar.NRitmin before any update, so that NRitmin=1 did not force
+        % a Newton step. As rForce is a global measure, a local change in A, B or C (at a single node, say) can give an initial rForce
+        % below CtrlVar.uvDesiredForceTolerance, and the starting (warm-start) velocities were then returned unchanged, although the
+        % Newton step had already been calculated. With CtrlVar.NRitmin=0 the initial state can still be accepted without an update.
+        ResidualsCriteria=uvResidualsCriteria(CtrlVar,rForce0,rWork0,iteration-1,1) ;  % here I set gamma as an input to one, i.e. as if I had take a full step
 
         % save the first r value for plotting, etc
         rVector.gamma(1)=gamma;
@@ -394,28 +413,40 @@ while true
 
 
     %% calculate  residuals at full Newton step, i.e. at gamma=1
-    gamma=1 ; [r1,UserVar,RunInfo,rForce1,rWork1,D21]=Func(gamma);
-
-    if r1/r0 < CtrlVar.NewtonAcceptRatio
-
-        r=r1 ; rForce=rForce1 ; rWork=rWork1 ; D2=D21 ;
-        du=dub ; dv=dvb ;
-        BackTrackInfo.Infovector=[0 r0 ; 1 r1] ;
-        BackTrackInfo.Converged=1; BackTrackInfo.iarm=0;
-
-    else
-
-
-        func=@(gamma,Du,Dv,Dl) CalcCostFunctionNR(UserVar,RunInfo,CtrlVar,MUA,gamma,F,fext0,L,l,cuv,Du,Dv,Dl) ;
-        dh=[] ; dJdh=[] ;
-        dJdu=frhs(1:MUA.Nnodes);
-        dJdv=frhs(MUA.Nnodes+1:2*MUA.Nnodes);
-        dJdl=grhs ;
-        Normalisation=fext0'*fext0+1000*eps;
-        % CtrlVar.InfoLevelBackTrack=1000;  CtrlVar.InfoLevelNonLinIt=10 ;
-        [gamma,r,du,dv,dh,dl,BackTrackInfo,rForce,rWork,D2] = rLineminUa(CtrlVar,UserVar,func,r0,r1,Kuv,L,dub,dvb,dh,dl,dJdu,dJdv,dJdh,dJdl,Normalisation,MUA.M) ;
-
-
+    % (15 Oct 2026) Line search along the Newton direction, selected by CtrlVar.NewtonLineSearch.Method:
+    %   "rLineminUa3"      : the logic of rLineminUa2.m, without unnecessary evaluations of the residual (default)
+    %   "NewtonLineSearch" : backtracking with the Armijo condition (NewtonLineSearch.m)
+    %   "rLineminUa2"      : the previous implementation of the uv solver (a test of the full step, followed if needed by rLineminUa.m)
+    switch LineSearchMethod
+        case "NewtonLineSearch"
+            Out0=struct("rForce",rForce0,"rWork",rWork0,"D2",D20) ;
+            FuncLS=@(g) uvLineSearchMerit(UserVar,RunInfo,CtrlVar,MUA,F,fext0,L,l,cuv,g,dub,dvb,dl) ;
+            [gamma,r,OutLS,BackTrackInfo]=NewtonLineSearch(FuncLS,r0,Out0,-2*r0,CtrlVar) ;
+            rForce=OutLS.rForce ; rWork=OutLS.rWork ; D2=OutLS.D2 ;
+            du=gamma*dub ; dv=gamma*dvb ; dl=gamma*dl ;
+        case "rLineminUa3"
+            func=@(gamma,Du,Dv,Dl) CalcCostFunctionNR(UserVar,RunInfo,CtrlVar,MUA,gamma,F,fext0,L,l,cuv,Du,Dv,Dl) ;
+            dJdu=frhs(1:MUA.Nnodes); dJdv=frhs(MUA.Nnodes+1:2*MUA.Nnodes); dJdl=grhs ;
+            Normalisation=fext0'*fext0+1000*eps;
+            [gamma,r,du,dv,~,dl,BackTrackInfo,rForce,rWork,D2] = rLineminUa3(CtrlVar,UserVar,func,r0,NaN,Kuv,L,dub,dvb,[],dl,dJdu,dJdv,[],dJdl,Normalisation,MUA.M) ;
+        case "rLineminUa2"
+            gamma=1 ; [r1,UserVar,RunInfo,rForce1,rWork1,D21]=Func(gamma);
+            if r1/r0 < CtrlVar.NewtonAcceptRatio
+                r=r1 ; rForce=rForce1 ; rWork=rWork1 ; D2=D21 ;
+                du=dub ; dv=dvb ;
+                BackTrackInfo.Infovector=[0 r0 ; 1 r1] ;
+                BackTrackInfo.Converged=1; BackTrackInfo.iarm=0;
+            else
+                func=@(gamma,Du,Dv,Dl) CalcCostFunctionNR(UserVar,RunInfo,CtrlVar,MUA,gamma,F,fext0,L,l,cuv,Du,Dv,Dl) ;
+                dh=[] ; dJdh=[] ;
+                dJdu=frhs(1:MUA.Nnodes);
+                dJdv=frhs(MUA.Nnodes+1:2*MUA.Nnodes);
+                dJdl=grhs ;
+                Normalisation=fext0'*fext0+1000*eps;
+                [gamma,r,du,dv,dh,dl,BackTrackInfo,rForce,rWork,D2] = rLineminUa(CtrlVar,UserVar,func,r0,r1,Kuv,L,dub,dvb,dh,dl,dJdu,dJdv,dJdh,dJdl,Normalisation,MUA.M) ;
+            end
+        otherwise
+            error("SSTREAM2dNR2:LineSearchMethod","Unknown CtrlVar.NewtonLineSearch.Method: %s",LineSearchMethod)
     end
 
 
@@ -428,10 +459,36 @@ while true
 
 
 
+    % (1 Nov 2026) Failed backtracking, and stagnation (r/r0>0.98 in three successive iterations): as in the uvh solver
+    % (SSTREAM_TransientImplicit.m), the solution is accepted if rForce is below the acceptable tolerance (uvResidualsCriteria with gamma=0),
+    % otherwise the uv iteration has not converged. Previously, failed backtracking always meant non-convergence, and stagnation was not
+    % detected (the iteration continued up to CtrlVar.NRitmax).
     if BackTrackInfo.Converged==0
-        fprintf(CtrlVar.fidlog,' SSTREAM2dNR backtracking step did not converge \n ') ;
-        warning('SSTREAM2NR:didnotconverge',' SSTREAM2dNR backtracking step did not converge \n ')
-        RunInfo.Forward.uvConverged=0;
+        if uvResidualsCriteria(CtrlVar,rForce,rWork,iteration,0)
+            if CtrlVar.InfoLevelNonLinIt>=1
+                fprintf(' SSTREAM(uv) (time|dt)=(%g|%g): Backtracking did not converge, but rForce=%-g is below the acceptable tolerance. Solution accepted. \n',CtrlVar.time,CtrlVar.dt,rForce) ;
+            end
+            RunInfo.Forward.uvConverged=1;
+        else
+            fprintf(CtrlVar.fidlog,' SSTREAM2dNR backtracking step did not converge \n ') ;
+            warning('SSTREAM2NR:didnotconverge',' SSTREAM2dNR backtracking step did not converge \n ')
+            RunInfo.Forward.uvConverged=0;
+        end
+        break
+    end
+    rRatioVector(mod(iteration,3)+1)=r/max(r0,realmin) ;
+    if all(rRatioVector>0.98)
+        if uvResidualsCriteria(CtrlVar,rForce,rWork,iteration,0)
+            if CtrlVar.InfoLevelNonLinIt>=1
+                fprintf(' SSTREAM(uv) (time|dt)=(%g|%g): Stagnated, but rForce=%-g is below the acceptable tolerance. Solution accepted. \n',CtrlVar.time,CtrlVar.dt,rForce) ;
+            end
+            RunInfo.Forward.uvConverged=1;
+        else
+            if CtrlVar.InfoLevelNonLinIt>=1
+                fprintf(' SSTREAM(uv) (time|dt)=(%g|%g): uv iteration stagnated! r/r0>0.98 in three successive iterations. Exiting uv iteration after %-i iterations with rForce=%-g \n',CtrlVar.time,CtrlVar.dt,iteration,rForce) ;
+            end
+            RunInfo.Forward.uvConverged=0;
+        end
         break
     end
 
@@ -460,7 +517,7 @@ while true
         SlopeForce=-2*rForce0;
         SlopeWork=-2*rWork0;
         SlopeD2=-D20;
-        CtrlVar.MinimisationQuantity=CtrlVar.uvMinimisationQuantity;
+        CtrlVar.MinimisationQuantity="Force Residuals";   % (15 Oct 2026) the force residual is always the merit function
         PlotCostFunctionsVersusGamma(CtrlVar,RunInfo,gamma,r,iteration,"-uv-",...
             gammaTestVector,rForceTestvector,rWorkTestvector,rD2Testvector,...
             SlopeForce,SlopeWork,SlopeD2,rForce,rWork,D2);
@@ -539,3 +596,10 @@ if anynan(F.ub) || anynan(F.vb)  ; save TestSaveNR  ;  error(' nan in ub vb ') ;
 
 end
 
+
+function [f,Out]=uvLineSearchMerit(UserVar,RunInfo,CtrlVar,MUA,F,fext0,L,l,cuv,gamma,dub,dvb,dl)
+% (15 Oct 2026) Merit function and further quantities for NewtonLineSearch.m. The step gamma*[dub;dvb;dl] is passed as the
+% displacement at unit step length, so that D2 and rWork refer to the step actually taken.
+[f,~,~,rForce,rWork,D2]=CalcCostFunctionNR(UserVar,RunInfo,CtrlVar,MUA,1,F,fext0,L,l,cuv,gamma*dub,gamma*dvb,gamma*dl) ;
+Out=struct("rForce",rForce,"rWork",rWork,"D2",D2) ;
+end

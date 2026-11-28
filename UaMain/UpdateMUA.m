@@ -120,16 +120,28 @@ if CtrlVar.QuadRules2021
     end
 end
 
-%% Now check if the mesh has changed. This test is not 100% foolproof.
-% Possibly this test could be improved by using some checksum calculated from coordinates and connectivity.
-% However, it is exceedingly unlikely that the mesh has changed, but both number of nodes and elements did not. But this
-% could be improved in the future and made more robust.
+%% Now check if the mesh has changed.
+% (17 Oct 2026) In addition to the numbers of nodes and elements, the key of the mesh (see MeshKey.m) is compared with the one stored
+% in MUA.MeshKey when the quantities derived from the mesh were last calculated. TopologyHasChanged: the connectivity has changed
+% (including a renumbering of nodes or elements). GeometryHasChanged: the coordinates have changed. If MUA has no key (eg MUA from an
+% older file), everything is recalculated once.
 
-MeshHasChanged = ...
+NewMeshKey=MeshKey(MUA) ;
+if isfield(MUA,"MeshKey") && isstruct(MUA.MeshKey) && isfield(MUA.MeshKey,"Topology") && isfield(MUA.MeshKey,"Geometry")
+    TopologyHasChanged=~isequal(MUA.MeshKey.Topology,NewMeshKey.Topology) ;
+    GeometryHasChanged=~isequal(MUA.MeshKey.Geometry,NewMeshKey.Geometry) ;
+else
+    TopologyHasChanged=true ;
+    GeometryHasChanged=true ;
+end
+
+SizesHaveChanged = ...
     MUA.nod~=size(MUA.connectivity,2) || ...
     MUA.Nele~=size(MUA.connectivity,1) || ...
-    MUA.Nnodes~=size(MUA.coordinates,1) || ...
-    QuadratureRuleHasChanged ;
+    MUA.Nnodes~=size(MUA.coordinates,1) ;
+
+TopologyHasChanged = TopologyHasChanged || SizesHaveChanged ;
+MeshHasChanged = TopologyHasChanged || GeometryHasChanged || QuadratureRuleHasChanged ;
 
 
 % If the mesh has changed, quite a few things may have to be re-calculated. This is done here below, and this is the main
@@ -137,6 +149,7 @@ MeshHasChanged = ...
 if MeshHasChanged
     if CtrlVar.InfoLevel>=10
         fprintf('UpdateMUA: Mesh has changed \n ')
+        fprintf('UpdateMUA: topology changed %d, geometry changed %d, quadrature rule changed %d \n ',TopologyHasChanged,GeometryHasChanged,QuadratureRuleHasChanged)
         fprintf('UpdateMUA: finding mesh boundary \n ')
         fprintf('UpdateMUA: Calculating mesh derivatives \n ')
     end
@@ -185,19 +198,29 @@ if MeshHasChanged
     if ~isfield(MUA,"uvhAssemblyPattern")
         MUA.uvhAssemblyPattern=[];
     end
+    if ~isfield(MUA,"hAssemblyPattern")
+        MUA.hAssemblyPattern=[];
+    end
 
-    if CtrlVar.MUA.AssemblyPattern.uv || CtrlVar.MUA.AssemblyPattern.uvh
-        [MUA.uvAssemblyPattern,MUA.uvhAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
+    if isfield(CtrlVar.MUA,"AssemblyPattern")
+        if (CtrlVar.MUA.AssemblyPattern.uv || CtrlVar.MUA.AssemblyPattern.uvh || (isfield(CtrlVar.MUA.AssemblyPattern,"h") && CtrlVar.MUA.AssemblyPattern.h)) && TopologyHasChanged   % (17 Oct 2026) the patterns only depend on the connectivity
+            [MUA.uvAssemblyPattern,MUA.uvhAssemblyPattern,MUA.hAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);   % (31 Oct 2026) and the h pattern
+        end
     end
 
 
 
-    if CtrlVar.MUA.MassMatrix || CtrlVar.MUA.DecomposeMassMatrix
+    CholeskyMassMatrix=isfield(CtrlVar.MUA,"CholeskyMassMatrix") && CtrlVar.MUA.CholeskyMassMatrix ;
+    if CtrlVar.MUA.MassMatrix || CtrlVar.MUA.DecomposeMassMatrix || CholeskyMassMatrix
 
         MUA.M=MassMatrix2D1dof(MUA);
 
         if CtrlVar.MUA.DecomposeMassMatrix
             MUA.dM=decomposition(MUA.M,'chol','upper') ;
+        end
+
+        if CholeskyMassMatrix   % (17 Oct 2026) previously not recalculated here, so that MUA.MC and MUA.Mp were left unchanged
+            [MUA.MC,~,MUA.Mp]=chol(MUA.M,"vector");
         end
 
 
@@ -217,13 +240,13 @@ if MeshHasChanged
 
     [MUA.xEle,MUA.yEle]=ElementCoordinates(MUA.connectivity,MUA.coordinates);
 
-    MUA.workers=[];
+    % (17 Oct 2026) the element areas are needed by BuildMuaWorkers (and the SUPG terms of the assembly use them), so they have to be
+    % recalculated before the workers are built; previously they were only recalculated further below, so the workers got the old areas
+    MUA.EleAreas=TriAreaFE(MUA.coordinates,MUA.connectivity);
+    MUA.Area=sum(MUA.EleAreas);
 
-    if CtrlVar.Parallel.uvAssembly.spmd.isOn || CtrlVar.Parallel.uvhAssembly.spmd.isOn
-
-        MUA.workers=BuildMuaWorkers(CtrlVar,MUA,MUA.workers) ;
-
-    end
+    MUA.workers=[];      % (26 Oct 2026) the worker data are built anew at the end of this function (see there)
+    MUA.workersKey=[];
 
 
 end
@@ -279,6 +302,9 @@ end
 if ~isfield(MUA,"uvhAssemblyPattern")
     MUA.uvhAssemblyPattern=[];
 end
+if ~isfield(MUA,"hAssemblyPattern")
+    MUA.hAssemblyPattern=[];
+end
 
 if ~isfield(CtrlVar,"MUA")  || ~isfield(CtrlVar.MUA,"AssemblyPattern")
     CtrlVar.MUA.AssemblyPattern.uv=true;
@@ -293,11 +319,15 @@ if ~isfield(CtrlVar.MUA.AssemblyPattern,"uvh")
     CtrlVar.MUA.AssemblyPattern.uvh=true;
 end
 
+if ~isfield(CtrlVar.MUA.AssemblyPattern,"h")
+    CtrlVar.MUA.AssemblyPattern.h=true;
+end
+
 
 
 if CtrlVar.MUA.AssemblyPattern.uv && CtrlVar.MUA.AssemblyPattern.uvh
     if isempty(MUA.uvAssemblyPattern)  &&  isempty(MUA.uvhAssemblyPattern)
-        [MUA.uvAssemblyPattern,MUA.uvhAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
+        [MUA.uvAssemblyPattern,MUA.uvhAssemblyPattern,MUA.hAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
     end
 end
 
@@ -309,6 +339,10 @@ end
 
 if CtrlVar.MUA.AssemblyPattern.uvh && isempty(MUA.uvhAssemblyPattern)
     [~,MUA.uvhAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
+end
+
+if CtrlVar.MUA.AssemblyPattern.h && isempty(MUA.hAssemblyPattern)   % (31 Oct 2026), eg a mesh from a file written before the h pattern existed
+    [~,~,MUA.hAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
 end
 
 
@@ -325,6 +359,10 @@ if CtrlVar.MUA.AssemblyPattern.uvh  && MUA.uvhAssemblyPattern.neq ~= 3* MUA.Nnod
   
     [~,MUA.uvhAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
 
+end
+
+if CtrlVar.MUA.AssemblyPattern.h  && MUA.hAssemblyPattern.neq ~= MUA.Nnodes
+    [~,~,MUA.hAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
 end
 
 %% It is possible that the decomposition object has somehow become invalid. Not sure how, but if, for example a mesh is re-read then possibly the decomposition object is still there but invalid
@@ -358,43 +396,61 @@ if ~isfield(MUA,'Boundary') ||  ~isfield(MUA,'TR')
     end
 end
 
-MUA.EleAreas=TriAreaFE(MUA.coordinates,MUA.connectivity); % areas if each element
-MUA.Area=sum(MUA.EleAreas);                               % total FE mesh area
+% (26 Oct 2026) the element areas are recalculated above if the mesh has changed; here only if missing
+if ~isfield(MUA,"EleAreas") || numel(MUA.EleAreas)~=MUA.Nele || ~isfield(MUA,"Area")
+    MUA.EleAreas=TriAreaFE(MUA.coordinates,MUA.connectivity); % areas if each element
+    MUA.Area=sum(MUA.EleAreas);                               % total FE mesh area
+end
 
 
 if ~isfield(MUA,"workers")
     MUA.workers=[];
 end
-
-
+if ~isfield(MUA,"workersKey")
+    MUA.workersKey=[];
+end
 
 if ( CtrlVar.Parallel.uvAssembly.spmd.isOn || CtrlVar.Parallel.uvhAssembly.spmd.isOn  )
 
-    % poolobj = gcp;
     poolobj = gcp('nocreate');  % check if parpool exists, but do not create one if it does not exist already
 
     if isempty(poolobj)
 
         fprintf("SPMD assembly is set to true, but parallel pool is empty. Create a parallel pool ahead of the call to %ca.\n",218)
 
-
     else
         CtrlVar.Parallel.uvhAssembly.spmd.nWorkers=poolobj.NumWorkers;
 
-        % not sure how to best to check if the composite is in good state
-        % if length(MUA.workers)  ~= CtrlVar.Parallel.uvhAssembly.spmd.nWorkers
-        %     MUA.workers=[] ;
-        % end
+        % (26 Oct 2026) Are the worker data (the Composite MUA.workers) valid for this mesh and this pool?
+        %  - all(exist(MUA.workers)) is false for all workers if the pool has been deleted, or replaced by a new one (even of the same
+        %    size): it checks that the Composite belongs to the current pool
+        %  - numel(MUA.workers) is the number of workers of the pool for which the worker data were built
+        %  - the contents of a Composite can only be checked by communicating with the workers, so the key of the mesh, the element
+        %    type and quadrature rule, and the number of workers for which they were built are kept in MUA.workersKey (see
+        %    MuaWorkersKey.m) and compared with the current ones. This also detects a change of the mesh that leaves the numbers of
+        %    nodes and elements unchanged.
+        % This takes well under a millisecond. Only if one of these does not hold are the worker data built (anew). Previously,
+        % BuildMuaWorkers.m checked this itself in each call, with an spmd round trip and a transfer of the worker data to the client
+        % (about 45 ms per call for a mesh of 110,000 elements).
+        Key=MuaWorkersKey(NewMeshKey,MUA,poolobj.NumWorkers) ;
+        WorkersValid = ~isempty(MUA.workers) && isequal(MUA.workersKey,Key) && numel(MUA.workers)==poolobj.NumWorkers && all(exist(MUA.workers)) ;  %#ok<EXIST>
 
-        if ~all(exist(MUA.workers))
-            MUA.workers=[];
+        if ~WorkersValid
+            MUA.workers=BuildMuaWorkers(CtrlVar,MUA,[]) ;
+            if isempty(MUA.workers)       
+                MUA.workersKey=[] ;
+            else
+                MUA.workersKey=Key ;
+            end
         end
-
-        MUA.workers=BuildMuaWorkers(CtrlVar,MUA,MUA.workers) ;
     end
 
 end
 
 
+
+
+% (17 Oct 2026) the key of the mesh for which the quantities derived from the mesh were calculated (see MeshKey.m)
+MUA.MeshKey=NewMeshKey;
 
 end

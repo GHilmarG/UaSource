@@ -1,10 +1,10 @@
 
 
 
-function [R,dRdp]=Regularisation(CtrlVar,MUA,BCs,F,l,Priors,Meas,BCsAdjoint)
+function [R,dRdp,RegularisationInfo]=Regularisation(CtrlVar,MUA,BCs,F,l,Priors,Meas,BCsAdjoint)
 
 narginchk(8,8)
-nargoutchk(2,2)
+nargoutchk(2,3)
 
 %% Calculates the explicit terms of the cost function and their derivatives. (But not the Hessian)
 %
@@ -266,11 +266,23 @@ if isC
     dpC=log10(F.C)  -log10(Priors.C);
     RC=full(0.5*dpC'*QC*dpC);            % costs function term
     dRdC=(QC*dpC);                       % derivative,
+    % (25 Nov 2026) optional prior on the area mean of log10(C)-log10(C_prior), standard deviation
+    % CtrlVar.Inverse.Prior.logC.LevelSigma (in decades; [] or 0: not used). With Weertman sliding and the velocities fixed by the
+    % data, this is a prior on the geometric mean of the basal traction relative to the one implied by the prior mean of C.
+    % Its Hessian, the rank-one matrix w w'/sigma^2, is applied in HessianVectorProduct.m (AssembleHessianBlocks.m).
+    [wL,sL]=CLevelPrior(CtrlVar,MUA);
+    if ~isempty(wL)
+        Lev=wL'*dpC;
+        RC=RC+0.5*(Lev/sL)^2;
+        dRdC=dRdC+wL*(Lev/sL^2);
+    end
 else
 
     RC=0;
     dRdC=[];
 end
+
+JBobs=0;  % misfit with respect to direct measurements of B, included in RB below (15 November 2026)
 
 if isB
 
@@ -302,6 +314,11 @@ end
 
 
 R=full(RA+RB+RC);
+
+if nargout>2
+    % individual terms, eg for printing and storing in RunInfo (15 November 2026)
+    RegularisationInfo.JBobs=full(JBobs);   % misfit with respect to direct measurements of B (included in R)
+end
 dRdp=[dRdA;dRdB;dRdC];
 
 

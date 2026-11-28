@@ -1,6 +1,23 @@
-function  [x,y]=solveKApe(A,B,f,g,x0,y0,CtrlVar)
+function  [x,y,dA]=solveKApe(A,B,f,g,x0,y0,CtrlVar,dA,StructuralPattern)
 
-narginchk(7,7)
+narginchk(7,9)
+
+% (15 Oct 2026) Optional reuse of the matrix decomposition, eg for a modified Newton method:
+%
+%   [x,y,dA]=solveKApe(A,B,f,g,x0,y0,CtrlVar)      returns, in addition, the decomposition dA used to solve the system
+%   [x,y]=solveKApe(A,B,f,g,x0,y0,CtrlVar,dA)      uses the decomposition dA (no new factorisation). A must be the matrix for which dA
+%                                                  was calculated.
+%
+% This is supported for the methods "Bempty" (no constraints) and "EliminateBCsSolveSystemDirectly" (point constraints). For other methods
+% dA=[] is returned, and a given dA is ignored. If neither a third output nor dA is requested/given, the solution is calculated exactly
+% as before (backslash for "Bempty").
+% (16 Oct 2026) With CtrlVar.LinearSolver.Type="PARDISO", the systems solved with AsymmSolver="Bempty" and
+% "EliminateBCsSolveSystemDirectly" are solved with PARDISO (see UaPardisoSolve.m); then dA=[] is returned, and a given dA gives an error.
+% (17 Oct 2026) Optional ninth input StructuralPattern: the assembly pattern of the mesh (eg MUA.uvhAssemblyPattern), passed on to
+% UaPardisoSolve.m as the fixed sparsity pattern for PARDISO. Only used if CtrlVar.LinearSolver.Type="PARDISO".
+if nargin<8 ; dA=[] ; end
+if nargin<9 ; StructuralPattern=[] ; end
+UseDecomposition = nargout>=3 || ~isempty(dA) ;
 
 % Solves:
 %
@@ -122,7 +139,22 @@ tSolve=tic;
 switch CtrlVar.AsymmSolver
     case "Bempty"
 
-        x=A\f; y=[];
+        if isfield(CtrlVar,"LinearSolver") && isfield(CtrlVar.LinearSolver,"Type") && CtrlVar.LinearSolver.Type=="PARDISO"
+            % (16 Oct 2026) PARDISO (Intel oneMKL), see UaPardisoSolve.m. (16 Nov 2026) If a decomposition is requested or given, the
+            % factorisation is returned as dA (a structure identifying the PARDISO factorisation, see UaPardisoSolve.m), and reused
+            % if given, so that only the (much cheaper) solve phase is carried out.
+            if UseDecomposition
+                if isempty(dA) ; dA=UaPardisoSolve("factor",CtrlVar,A,A,"nonsymmetric",StructuralPattern) ; end
+                x=SolveWithFactorisation(dA,f); y=[];
+            else
+                x=UaPardisoSolve(CtrlVar,A,f,A,"nonsymmetric",StructuralPattern); y=[]; dA=[];
+            end
+        elseif UseDecomposition   % (15 Oct 2026)
+            if isempty(dA) ; dA=decomposition(A) ; end
+            x=SolveWithFactorisation(dA,f); y=[];
+        else
+            x=A\f; y=[];
+        end
 
     case "Backslash"
 
@@ -135,7 +167,11 @@ switch CtrlVar.AsymmSolver
     case "EliminateBCsSolveSystemDirectly"
 
 
-        [x,y]=ABfgPreEliminate(CtrlVar,A,B,f,g);
+        if UseDecomposition   % (15 Oct 2026)
+            [x,y,dA]=ABfgPreEliminate(CtrlVar,A,B,f,g,dA,StructuralPattern);
+        else
+            [x,y]=ABfgPreEliminate(CtrlVar,A,B,f,g,[],StructuralPattern);
+        end
 
     case "AugmentedLagrangian"
 
@@ -210,6 +246,7 @@ switch CtrlVar.AsymmSolver
 end
 
 tSolve=toc(tSolve);
+if ~ismember(string(CtrlVar.AsymmSolver),["Bempty","EliminateBCsSolveSystemDirectly"]) ; dA=[] ; end   % (15 Oct 2026) decomposition only supported for these methods
 if CtrlVar.InfoLevelLinSolve>=10
     fprintf("solveKApe: # unknowns=%-i \t # variables=%-i \t # Lagrange mult=%-i \t Nr of rhs=%-i \t time=%-g sec \t method=%s \n ",...
         n+m,n,m,mf,tSolve,CtrlVar.AsymmSolver)
@@ -235,7 +272,7 @@ if  CtrlVar.TestKApeSolve
     else
         if fNorm>1e-10
             res1=norm(A*x+B'*y-f,"fro")/norm(B'*y-f,"fro");
-        elseif fMorm && (norm(x,"fro") > 0 || norm(y,"fro")>0)
+        elseif norm(x,"fro") > 0 || norm(y,"fro")>0    % (16 Nov 2026) was "elseif fMorm && (...)", fMorm undefined (typo)
             res1=norm(A*x+B'*y,"fro")/norm(B'*y,"fro");
         else
             res1=norm(A*x+B'*y-f,"fro");
@@ -403,3 +440,15 @@ end
 % 	end
 % end
 %
+
+function x=SolveWithFactorisation(dA,f)
+
+% (16 Nov 2026) solve with a given factorisation: a MATLAB decomposition object, or a PARDISO factorisation (see UaPardisoSolve.m)
+
+if isa(dA,"decomposition")
+    x=dA\f ;
+else
+    x=UaPardisoSolve("solve",dA,f) ;
+end
+
+end

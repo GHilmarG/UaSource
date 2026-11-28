@@ -4,13 +4,13 @@ function ClearPersistentUaVariables()
 %% Clear any persistent variables
 clear AdaptiveTimeStepping
 clear AdaptMesh
+clear AdaptMesh2025
 clear BCs2MLC
 clear CostFunctionValueAndGradient
 clear EleAverageInterpolate
 clear JGH
 clear NrOfIntegrationPoints
 clear LocalMeshRefinement
-clear MeshAdvanceRetreat
 clear Mesh2dEleSizeFunction
 clear multiWaitbar
 clear NewConjugatedGrad
@@ -36,6 +36,7 @@ clear PlotFEmesh
 clear FindOrCreateFigure
 clear LevelSetEquation
 clear p2F
+clear ReportClipping   % (20 Nov 2026) record of the clipping reports already printed
 
 
 end

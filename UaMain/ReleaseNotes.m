@@ -1,104 +1,194 @@
 
 
 %%
+%
+% *Release Notes* _November 2026_
+%
+% * Hessian-Vector-Product inversion *
+%
+% An inexact Newton trust-region method with Hessian-vector product (HPV) can now be used in an inversion.  This
+% approach addresses the limitations of the existing "Hessian-based" approach which created the full Hessian. With the HPV
+% formulation only the produce of the Hessian with a vector is formed, without ever forming the full Hessian matrix.
+%
+% The method is inexact on purpose  to ensure that only terms that are by construction positive definite are included in the
+% Hessian. This approach is also sometimes referred to as Gauss-Newton method.
+%
+% The optimization problem is solved using an new Ua optimization option based on trust-region solver, a Steihaug–Toint CG
+% inner solver preconditioned with the prior, and projected bounds. Optionally it uses the full Newton Hessian instead.
+%
+%
+%
+%
+% The new option is activated by setting:
+%
+%   CtrlVar.Inverse.MinimisationMethod="-UaOptimisation-HessianVectorBased-" ;
 % 
+% The other options are:
+%
+% Conjugate gradients: 
+%
+%   CtrlVar.Inverse.MinimisationMethod="-UaOptimisation-GradientBased-";
+%
+% Full Hessian:
+%
+%   CtrlVar.Inverse.MinimisationMethod="-UaOptimisation-HessianBased-" ;
+%
+%  Note: when using the full Hessian, the Ua optimization uses an exact two-dimensional sub-space minimization.
+%
+%
+% Using the MATLAB optimisation:
+%
+%   CtrlVar.Inverse.MinimisationMethod="-MatlabOptimisation-GradientBased-"; ...        % gradient-based, MATLAB toolbox
+%  
+%   CtrlVar.Inverse.MinimisationMethod=  "-MatlabOptimisation-HessianBased-"; ...         % (full) Hessian-based, MATLAB toolbox
+%
+% * Grounding-line transition:
+%
+%
+% The grounding-line mask is now has a transition length-scale which now is nodal variable and varies across the domain as
+%
+%   l = min(lmax, max(lmin, c*dt*|dh/dt|)),
+%
+% with dh/dt the rate of thickness change of the previous time step and dt the current time step. 
+% 
+% There is a bit of theory behind this equation, but
+% basically the transition is thus made wide compared with the change of thickness over the time step. 
+%
+% The smoothing is proportional to dt (like the error of the implicit time stepping) and vanishes as dt->0; 
+% 
+% lmax limits it where |dh/dt| is large far from flotation (eg near calving fronts). New options:
+%
+%   CtrlVar.GroundingLineTransition.lmin=1;    % (m) replaces 1/CtrlVar.kH; defining CtrlVar.kH now gives an error
+%   CtrlVar.GroundingLineTransition.lmax=25;   % (m)
+%   CtrlVar.GroundingLineTransition.c=0.5;     % (dimensionless); c=0 gives l=lmin everywhere (the previous behaviour with kH=1/lmin)
+%
+% Note that the field
+%
+%   CtrlVar.kH
+%
+% is no longer used. Setting this field now produces an error.
+%
+% If a NR uvh iteration does not converge, l is increased until convergence is found (it is is found) and then decreased
+% again until a solution with the prescribed l has been found. Only if this fails, is a reduction in dt attempted. 
+%
+%
 % *Release Notes* _October 2026_
+%
+% * Support for compiled uvh, uv and h  matrix assemblies. 
+% 
+% Users can now use a complied version of the uvh, uv and h assembly routines. 
+%
+% Details are provided in : |UaCompiledUserGuide.pdf| 
+% 
+% MEX files for 64-bit Windows with MATLAB2026b are included in the distribution. 
+% 
+% To use this option set:
+%
+%   CtrlVar.uvhMatrixAssembly.CompiledKernel=true; 
+%   CtrlVar.uvMatrixAssembly.CompiledKernel=true; 
+%   CtrlVar.hMatrixAssembly.CompiledKernel=true; 
+%
+% and also set:
+%
+%   CtrlVar.Parallel.uvAssembly.spmd.isOn=false;    % the compiled uv-assembly is parallel already
+%   CtrlVar.Parallel.uvhAssembly.spmd.isOn=false;   % the compiled uvh-assembly is parallel already
+%
+% If required you can also re-build the compiled files as:
+%
+%   mex -setup C
+%   BuildUaCompiled  
+%
+% Although this has only been tested on Windows platforms. You will need to install MATLAB Coder and a supported C compiler.
+%
+% For other platforms than Windows, consult  |UaCompiledUserGuide.pdf| 
+%
+%  * Support for the PARDISO direct sparse solver:
+% 
+%  Users can now use the PARDISO sparse linear solver as an alternative to the inbuilt MATLAB linear solvers (UMFPACK for the
+%  uvh and CHOLMOD for the uv system).
+%
+% To use this option set:
+%
+%   CtrlVar.LinearSolver.Type="PARDISO";  
+% 
+% The advantage of PARIDISO over the default MATLAB solvers is that PARDISO allows for reuse of the analysis phase of the
+% solution. This is particularly interesting when a linear system with the same sparsity structure is solved repeatedly. While
+% PARDISO is not faster than the MATLAB solvers, the MATLAB solvers do not allow for this reuse of the analysis phase. In
+% practice this analysis phase is quite expensive and a big part of the overall solve. Using PARIDSO can therefore
+% significantly speed up the solve (factor of 5 to 10) and lead to reduction in overall run times of maybe 30 to 50%,
+% although the exact numbers are situation dependent. Information about the sparsity pattern is now stored as part of the MUA
+% structure and recalculated when the mesh changes. Some re-analyses phases may be required when using dynamical boundary conditions, but
+% this has been optimized within Úa and is now only occasionally required. 
+% 
+% Installation guide is found in 
+% 
+%   UaPardisoGuide.pdf
+%
+%
+%
+% * Grounding-line plots now based on $h-h_{gl}$, ie thickness minus grounding line thickness, rather than the flotation mask.
+% Thanks to Deborah Rhee for this suggestion. The grounding lines may now look a bit smoother. (Note that the grounding line
+% position itself is never used in the code when finding the solutions.)
 %
 % * Default for the positive-thickness constraints: active set on, and thickness penalty off.
 %
 %   CtrlVar.ThicknessConstraints=true;
 %   CtrlVar.ThicknessPenalty=false;
 %
-% (On 1 October 2026 the penalty was made the default, in combination with the active set. This was reverted on 9 October 2026.
-% With the improvements to the active-set method described below, the active set alone converges reliably, and in tests
-% (Greenland nx50 and nx100 over 1 and 10 years, RadialIceCap) runs without the penalty were up to 40% faster. The penalty
-% increases the number of Newton iterations, and thereby, through the automated time stepping, reduces the time step. It also
-% created an artificial thin-ice layer, up to about 10 m thick, in areas that are otherwise held at ThickMin by the active set.)
 %
-% To use the penalty in combination with the active set, set
+% * Active-set method:
+% 
+% Various changes were made to the active-set iteration to make it less prone to cycling and unnecessary and temporary
+% release and activation of constraints. The active-set is not considerably more likely to converge in 1 to 3 iterations and
+% often no updates are required. 
 %
-%   CtrlVar.ThicknessConstraints=true;
-%   CtrlVar.ThicknessPenalty=true;
 %
-% * An error in the calculation of the adjoint gradient for Budd law was spotted and corrected. In one line of the code, a term was
-% multiplied twice by the grounding/floating mask, instead of once. This will not have caused any errors in the forward
-% solution, but might have slowed done convergence in an inversion.
+% * Explicit estimate:
 %
-% * Thickness penalty (SoftPlus option), changes made 8-9 October 2026:
+% Explicit estimate is now, by default, only done for h. Boundary behavior related to level-set and min ice thickness are
+% more robust. 
 %
-% (1) K is again a mass-balance rate (units 1/time). Between 31 August and 9 October 2026 K was internally divided by the time step,
-% making the penalty a per-time-step term. This was reverted because the penalty then changed the thickness by a dt-independent
-% amount in every time step, so that the solution had no limit for dt->0, the number of Newton iterations did not decrease for
-% small dt, and the automated time stepping could drive dt to very small values. With a rate, a node is held above ThickMin by the
-% penalty alone if theta*K*delta > |a|max, otherwise the active set takes over.
 %
-% (2) The penalty is centred at hmin=ThickMin+delta with delta=max(ThickMin,deltaAbs), default deltaAbs=0.1. This is the previous
-% hmin=2*ThickMin for ThickMin>=deltaAbs, but does not collapse to zero for ThickMin=0.
-%
-% (3) By default the smoothing distance l is calculated at runtime as l=lRel*delta (default lRel=0.1), ie from the value of ThickMin
-% in the input file. An explicitly set l is used as given.
-%
-% (4) The penalty can be applied as a lumped nodal term, CtrlVar.ThicknessPenaltyNodal=true (default false), which excludes nodes with
-% thickness boundary conditions or active thickness constraints.
-%
+<<<<<<< HEAD
 %   CtrlVar.ThicknessPenaltyMassBalanceFeedbackSoftPlus.K=100;     % 1/timeexit
 %   CtrlVar.ThicknessPenaltyMassBalanceFeedbackSoftPlus.l=NaN;     % l=lRel*delta
 %   CtrlVar.ThicknessPenaltyMassBalanceFeedbackSoftPlus.lRel=0.1;
 %   CtrlVar.ThicknessPenaltyMassBalanceFeedbackSoftPlus.deltaAbs=0.1;
+=======
+% * Reactions of the thickness constraints as an output:
+>>>>>>> e9430288328d5fae340f51fb264163bf41a6552b
 %
-% * Active-set method for the positive-thickness constraints, changes made 8-9 October 2026:
+% The equivalent local mass-balance rate of the thickness constraints is now provided as an output field, F.ah (units of distance per
+% time, eg m/yr), positive where the constraints add ice and negative where they remove ice. 
 %
-% (1) Constraints are released based on the sign of the discrete reaction at the node (CtrlVar.ActiveSet.ReleaseCriterion="discrete").
-% The previous approach, based on reactions mapped to a nodal field with the inverse of the consistent mass matrix, introduced sign
-% oscillations at individual nodes and caused the active set to cycle. It can still be selected with ReleaseCriterion="consistent-mass".
 %
-% (2) If a node released in an active-set iteration is again below ThickMin after the following solve, it is kept constrained, and no
-% further nodes are released for the rest of that time step. This prevents cycling. Re-activation of such nodes is not counted as a cycle.
 %
-% (3) If the active set is nevertheless found to be cyclical, one final uvh solve is done with the last active set, so that the returned
-% solution is consistent with the returned active set.
+% * Active-set method: cumulative release criterion for thickness constraints (31 October 2026):
 %
-% (4) Initial active set: nodes with h<=ThickMin (rather than h<ThickMin) are included, so that a previous active set is recovered after
-% restarts and re-meshing.
 %
-% (5) CtrlVar.MinNumberOfNewlyIntroducedActiveThicknessConstraints has been removed. It caused small updates of the active set to be
-% discarded, which could leave thickness violations in place over several time steps.
+% * Active-set method: predictive activation and release threshold, new defaults (14 October 2026):
 %
-% (6) The active set is returned from the semi-implicit uv-h solver and carried over to the next time step.
+% Two changes to the active-set method are now the default:
 %
-% * Explicit estimate at the start of each time step (CtrlVar.ExplicitEstimationMethod="-Adams-Bashforth-"), corrected 9 October 2026:
+%   CtrlVar.ActiveSet.PredictiveActivation=true;   % (previously not available)
+%   CtrlVar.ActiveSet.ReleaseAlpha=1e-3;            % (previously 0)
 %
-% The rates used in the explicit estimate (F.dhdt, F.dubdt, F.dvbdt, F.duddt, F.dvddt) are backward differences over the previous time
-% step (see UpdateFtimeDerivatives.m), ie the time derivatives at the midpoint of that step. These were previously used in the
-% variable time step Adams-Bashforth formula (ExplicitEstimation.m), which requires the time derivatives at the start of the steps.
-% As a result the estimate was only first-order accurate (for a constant time step it reduced to X+dt*dX/dt). The estimate is now
-% calculated with ExplicitEstimationUsingBackwardDifferences.m, which is second-order accurate also for variable time steps, and exact
-% if the fields vary quadratically in time. The name "-Adams-Bashforth-" is kept for compatibility. The estimated thickness is not
-% allowed to be below ThickMin. Related changes:
+% With predictive activation, nodes where the explicit estimate of the ice thickness at the end of the time step is at or below ThickMin
+% (while the thickness at the start of the time step is above ThickMin) are added to the active set at the start of the time step.
+% Previously, such nodes were only activated after the first uvh solve of the time step, which then always required a further solve. An
+% optional margin can be set through CtrlVar.ActiveSet.PredictiveActivationMargin (default 0).
 %
-%   - UaFields has a new property dtRates, the time step over which the rates were calculated.
-%   - Fm1 (the rates of the previous time step) is a UaFields object, is written to restart files, and is mapped onto a new mesh
-%     after remeshing (MapFm1BetweenMeshes.m). For older restart files Fm1 is created with all rates set to NaN, and the estimate then
-%     falls back to linear, or no, extrapolation in the first time step(s).
-%   - Which level of extrapolation (second order, linear, none) can be used is determined from the available data, node by node, and
-%     no longer from the run-step number.
-%   - The time step is taken from F.dt (and not from CtrlVar.dt) in UpdateFtimeDerivatives.m and ExplicitEstimationForUaFields.m.
-%     ExplicitEstimationForUaFields.m has the new time step as an additional (11th) input argument.
+% With ReleaseAlpha>0, a constrained node is only released if the ice there would, without the constraint, thicken by more than
+% ReleaseAlpha*ThickMin within the time step. With ReleaseAlpha=0, nodes were released as soon as their multiplier had the wrong sign. In
+% some applications (eg Greenland) many of these releases are of nodes in ice-free areas whose multipliers are only negative at round-off
+% level (relative thickness gains of order 1e-8), and many of these nodes immediately fell below ThickMin again, requiring further
+% active-set iterations. 
 %
 %
 % * The default value of CtrlVar.ATSTargetIterations has been changed from 4 to 7 (10 October 2026). Runs that do not set this parameter
-% will therefore generally use larger time steps than before. In tests (Greenland, nx100, 10 years), ATSTargetIterations=7 gave about 40%
-% shorter run times than 4, with differences in ice thickness of at most about 0.5 m (rms below 0.01 m). To obtain the previous behaviour, set
+% will therefore generally use larger time steps than before. To obtain the previous behaviour, set
 % CtrlVar.ATSTargetIterations=4.
 %
-% * Restart runs, changes made 10 October 2026:
-%
-% (1) The active set of the thickness constraints (BCs.hPosNode) and the Lagrange multipliers are restored from the restart file (provided
-% the mesh has not changed, and the boundary conditions defined in DefineBoundaryConditions.m are the same as in the previous run). Previously
-% the active set had to be recovered in the first time step, and the first uvh solve started with zero multipliers. A restart run now
-% continues where the previous run ended, and restarted and uninterrupted runs agree to within round-off errors.
-% (2) The run-step number written to the final restart file is now the number of the last completed run step. Previously it was one too
-% large, and the restart run skipped one run-step number.
 %
 % * Estimate of the time-discretisation error of the ice thickness (10 October 2026):
 %
@@ -107,16 +197,10 @@
 % computed (implicit, theta=0.5) solution, and is only available for theta=0.5. The estimate is in units of h (ie m), and is the error
 % committed in that time step. It is stored as a nodal field in F.hTimeDiscretisationErrorEstimate, and norms of it are stored as time series
 % in RunInfo.Forward (hTimeDiscretisationErrorRMS, ..Max, ..Volume, ..ValidArea, etc.). Norms are calculated as sqrt(x'*M*x/A) with the
-% consistent mass matrix M, where A is the area over which the estimate is defined. The estimate is not defined (NaN) at nodes with thickness
-% boundary conditions, active thickness constraints, h<=ThickMin, and next to nodes whose constraint state changed within the last three time
-% steps, as the thickness then does not evolve smoothly in time. Optionally, the estimate can be accumulated over a run
+% consistent mass matrix M, where A is the area over which the estimate is defined.  Optionally, the estimate can be accumulated over a run
 % (CtrlVar.TimeDiscretisationErrorEstimate.Accumulate=true, see F.hTimeDiscretisationErrorAccumulated). The accumulated estimate is an
 % "error budget", ie the sum of the local errors, and not the global error, as errors are transported and may decay.
 %
-% Experience from tests: The estimate is useful as a diagnostic for where and when time-discretisation errors arise. Errors are typically
-% largest during initial adjustments of the model state, and at fast-flowing outlets, where the spatial resolution may also be insufficient.
-%
-% * Automated time stepping based on the time-discretisation error (10 October 2026):
 %
 % AdaptiveTimeStepping.m is now a driver that selects between two approaches, depending on CtrlVar.AdaptiveTimeSteppingMethod:
 %
@@ -140,23 +224,25 @@
 %   CtrlVar.ATSTimeDiscretisationError.GovernIncreases=true; ...ConvergenceCheckSteps=2;
 %
 % Recommendations: With "error-estimate", CtrlVar.ATSTargetIterations can be set to about 7 to 10, as the accuracy is then controlled
-% separately. Note that the time stepping during an initial adjustment period can have a lasting effect on the solution, so excluding this
-% period through StartTime does not remove its effect. In tests (Greenland, nx50, 10 years), "error-estimate" with atol=0.001 m/yr gave
-% errors at the end of the run comparable to, or slightly smaller than, "iteration-based" with ATSTargetIterations=4, at about 10% lower
-% computational cost. A test with a slightly different norm, corresponding to an atol of roughly 0.0006 to 0.0008 m/yr with the present
-% norm, gave errors 2 to 3 times smaller than with ATSTargetIterations=4 at about the same cost. The largest remaining errors were at
-% fast-flowing outlets, where local mesh refinement may also be needed.
+% separately.
 %
-% The previous parameter CtrlVar.ATSTimeDiscretisationError.Use (only used for a few days) is no longer used; if set to true,
-% CtrlVar.AdaptiveTimeSteppingMethod is set to "error-estimate".
 %
 % *Release Notes* _September 2026_
 %
-% * The conj grad Ua optimisation completely rewritten, and now seem to be competitive with the MATLAB lBFGS approach.
-% Gradients used in optimisation are Sobolov gradients with respect to a metric defined by the explicit Hessians of the
-% regularization part. Selecting inversion algorithms, e.g. gradient-based versus Hessian-based has been streamlined and
-% simplified. This may possibly require some changes in input files. Box constraints in inversion can be implemented using
-% two-sided variable transform. UaHessinan inverse-solver uses trust-region approach with a 2D exact sub-space minimisation.
+% * The conjugate gradient method used in  Ua optimisation has been completely rewritten, and is now competitive with the MATLAB lBFGS
+% approach. This is the approach used when setting:
+% 
+%   CtrlVar.Inverse.MinimisationMethod="-UaOptimisation-GradientBased-" ;
+% 
+% Using this approach, the gradients are Sobolov gradients with respect to a metric defined by the explicit Hessians of the
+% regularization part. Box constraints are implemented using two-sided variable transform.
+% 
+% Selecting inversion algorithms, e.g. gradient-based versus Hessian-based has been streamlined and
+% simplified. This may possibly require some changes in input files. 
+% Hessian solver now calculates the exact and full Hessian using the Direct-Adjoint method. This is very memory intensive and
+% the Hessian option can only be used for small meshes (10,000 nodes or less). 
+%
+% UaHessian inverse-solver uses trust-region approach with a 2D exact sub-space minimisation.
 %
 %
 % *  UK spelling used for `Optimisation' 

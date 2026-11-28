@@ -6,6 +6,8 @@
 
 function KFqq=Fqq(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y)
 
+kHe=IntegrationPointkH(CtrlVar,MUA,F) ;   % (2 Nov 2026) kH=1/l at the integration points (Nele x nip, or the scalar 1/lmin), consistent with the uv assembly
+
 %%
 %
 % $$\langle \Psi_x \mid \delta^2_{qq}\mathcal{F}_x[\xi_{,l},\xi_{,m}] \rangle + \langle \Psi_y \mid \delta^2_{qq}\mathcal{F}_y[\xi_{,l},\xi_{,m}] \rangle $$
@@ -30,7 +32,7 @@ nargoutchk(1,1)
 % The sliding-family kernels b1 and b2 below are the second derivatives of the Weertman basal traction, and are
 % hard-coded as such. For the effective-pressure dependent laws they do not apply.
 
-if ~ismember(string(CtrlVar.SlidingLaw),["W","Weertman"])
+if SlidingLawCode(CtrlVar.SlidingLaw)~=1   % Weertman
     error("Fqq:SlidingLawNotImplemented",...
         "Fqq is implemented for the Weertman sliding law only, but CtrlVar.SlidingLaw=""%s"".",CtrlVar.SlidingLaw)
 end
@@ -106,7 +108,7 @@ for Iint=1:MUA.nip
     rho=rhonod*fun;
 
     hf=F.rhow*H./rho;
-    He=HeavisideApprox(CtrlVar.kH,h-hf,CtrlVar.Hh0);
+    He=HeavisideApprox(kHe(:,min(Iint,end)),h-hf,CtrlVar.Hh0);
     G=He;
 
     % --- gradients at the integration point -----------------------------

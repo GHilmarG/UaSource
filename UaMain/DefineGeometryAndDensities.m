@@ -43,6 +43,9 @@ function  [UserVar,s,b,S,B,rho,rhow,g]=DefineGeometryAndDensities(UserVar,CtrlVa
 %
 %%
 
+% Defines model geometry
+
+
 
 B=MismBed(F.x,F.y);
 
@@ -56,15 +59,7 @@ rhow=1030;
 g=9.81/1000;
 
 
-if contains(FieldsToBeDefined,"-S-") && contains(FieldsToBeDefined,"-s-")
 
-    if any((s-S)<CtrlVar.ThickMin)
-
-        ind=(s-S)< CtrlVar.ThickMin;
-        s(ind)=S(ind)+CtrlVar.ThickMin;
-    end
-
-end
 
 
 

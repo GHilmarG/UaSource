@@ -95,22 +95,18 @@ if ~CtrlVar.LinFEbasis
         if ReleaseCriterion=="consistent-mass"
             Reactions=CalculateReactions(CtrlVar,MUA,BCs1,l1);
             ah=-Reactions.h./(F1.rho.*F1.dt) ; % nodal array
+            RunInfo.Forward.ActiveSetah=ah ;   % (31 Oct 2026) for UpdateSuppressedThickening.m, see below
             ah=ah(BCs1.hPosNode)             ; % array equal in size to number of hPos constraints
             lambdahpos=Reactions.h(BCs1.hPosNode);  %
         else
-            MLC=BCs2MLC(CtrlVar,MUA,BCs1);
-            rh=full(MLC.hL'*l1.h) ;                          % discrete nodal reactions (non-zero only at constrained nodes)
-            MeDiag=zeros(MUA.Nele,MUA.nod) ; EleArea=zeros(MUA.Nele,1) ;
-            for Iint=1:MUA.nip                               % HRZ-lumped nodal weights (positive also for higher-order elements)
-                funI=shape_fun(Iint,2,MUA.nod,MUA.points) ;
-                detJwI=MUA.DetJ(:,Iint)*MUA.weights(Iint) ;
-                MeDiag=MeDiag+detJwI.*(funI.^2).' ;
-                EleArea=EleArea+detJwI ;
-            end
-            mEle=MeDiag.*(EleArea./sum(MeDiag,2)) ;
-            mLump=accumarray(MUA.connectivity(:),mEle(:),[MUA.Nnodes 1]) ;
-            ah=-rh./(F1.rho.*mLump.*F1.dt) ;                  % nodal array, units of mass balance (distance/time)
-            ah=ah(BCs1.hPosNode) ;
+            % (15 Oct 2026) The calculation of the reactions and the equivalent mass-balance rates has been moved to
+            % ThicknessConstraintReactions.m, so that it can also be used to provide the reactions as an output (F.ah).
+            [ahNodal,rh]=ThicknessConstraintReactions(CtrlVar,MUA,F1,BCs1,l1) ;
+            % (31 Oct 2026) The nodal rates of this (the last) update of the time step are kept for UpdateSuppressedThickening.m: they are
+            % computed here from the active set and multipliers of the same solve, before the active set is changed (eg by deferred releases,
+            % which remove nodes without a further solve, so that BCs and l no longer match at the end of the time step).
+            RunInfo.Forward.ActiveSetah=ahNodal ;
+            ah=ahNodal(BCs1.hPosNode) ;
             lambdahpos=rh(BCs1.hPosNode) ;
         end
 
@@ -178,7 +174,7 @@ if numel(BCs1.hPosNode)>0   % are there any min thickness constraints? If so see
     % thickness value over a time interval corresponding to one time unit.
 
     %isNegavtiveMassFluxSmall=ah < -0.01*CtrlVar.ThickMin/F1.dt ;
-    % alpha can be set through CtrlVar.ActiveSet.ReleaseAlpha. The default, 0, gives the behaviour above: release a node if ah<0.
+    % alpha can be set through CtrlVar.ActiveSet.ReleaseAlpha. alpha=0 gives the behaviour above: release a node if ah<0. (14 Oct 2026) The default is now 1e-3, see Ua2D_DefaultParameters.m.
     % A small positive value reduces chattering of the active set: a node is then only released if releasing it would raise the
     % thickness by more than alpha*ThickMin during one time step. Note that a large alpha keeps nodes at the minimum thickness
     % even though the multiplier indicates that they could rise, so that complementarity is only satisfied approximately.
@@ -204,7 +200,8 @@ if numel(BCs1.hPosNode)>0   % are there any min thickness constraints? If so see
     NewlyLocked=[];
     if ~isempty(LastDeactivated)
         LastDeactivated=LastDeactivated(:);
-        NewlyLocked=LastDeactivated(F1.h(LastDeactivated)<CtrlVar.ThickMin);
+        ActTol=0 ; if isfield(CtrlVar,"ActiveSet") && isfield(CtrlVar.ActiveSet,"ActivationTolerance") ; ActTol=CtrlVar.ActiveSet.ActivationTolerance ; end   % (14 Oct 2026)
+        NewlyLocked=LastDeactivated(F1.h(LastDeactivated)<CtrlVar.ThickMin*(1-ActTol));   % (14 Oct 2026) same tolerance as for activation, see below
         NewlyLocked=setdiff(NewlyLocked,Locked);
         Locked=[Locked;NewlyLocked(:)];
     end
@@ -220,7 +217,23 @@ if numel(BCs1.hPosNode)>0   % are there any min thickness constraints? If so see
         fprintf(CtrlVar.fidlog,' Active-set: %i nodes released in the previous iteration are again below ThickMin. They are kept constrained, and no further nodes are released for the rest of this time step. \n',numel(NewlyLocked));
     end
 
-    isNegavtiveMassFluxSmall=ah < -alpha*hScaleRelease/F1.dt ;
+    % (31 Oct 2026) Release rule (CtrlVar.ActiveSet.ReleaseRule):
+    %   "cumulative" (default): release a node once the net thickening that the constraint has suppressed since the node became
+    %       constrained, including that of this time step, exceeds alpha*hScaleRelease: max(0,S-ah*dt) > alpha*hScaleRelease, with
+    %       S=F1.hSuppressedThickening at the start of the time step (updated once per accepted time step, see
+    %       UpdateSuppressedThickening.m). This does not depend on the time step: real accumulation, however small, always leads to the
+    %       release of the node, while round-off contributions of alternating sign do not accumulate.
+    %   "per-step": the previous rule, release if ah < -alpha*hScaleRelease/dt, ie if the thickening within this time step alone
+    %       exceeds alpha*hScaleRelease. This suppresses accumulation rates below alpha*hScaleRelease/dt, more so the smaller dt.
+    ReleaseRule="cumulative" ;
+    if isfield(CtrlVar,"ActiveSet") && isfield(CtrlVar.ActiveSet,"ReleaseRule") ; ReleaseRule=string(CtrlVar.ActiveSet.ReleaseRule) ; end
+    if ReleaseRule=="per-step"
+        isNegavtiveMassFluxSmall=ah < -alpha*hScaleRelease/F1.dt ;
+    else
+        S=F1.hSuppressedThickening ;
+        if numel(S)~=MUA.Nnodes ; S=zeros(MUA.Nnodes,1) ; end
+        isNegavtiveMassFluxSmall=max(0,S(BCs1.hPosNode(:))-ah(:)*F1.dt) > alpha*hScaleRelease ;
+    end
     if ~isempty(Locked)
         isNegavtiveMassFluxSmall=isNegavtiveMassFluxSmall & ~ismember(BCs1.hPosNode(:),Locked) ;   % locked nodes are not released
     end
@@ -265,9 +278,22 @@ end
 
 NodesDeactivated=LastActiveSet(NewInActiveConstraints);
 
+% (25 Oct 2026) Estimated thickening within the time step (-ah*dt) of the nodes released here. Used if releases are deferred to the
+% next time step (CtrlVar.ActiveSet.DeferReleases, see uvhRootFinding.m). Diagnostic only: the update of the active set is not affected.
+if exist("ah","var") && ~isempty(NewInActiveConstraints)
+    RunInfo.Forward.ActiveSetReleasedThickening=-ah(NewInActiveConstraints)*F1.dt ;
+else
+    RunInfo.Forward.ActiveSetReleasedThickening=[] ;
+end
+
 %% Do I need to ACTIVATE some new thickness constraints?
 %I=h1<=CtrlVar.ThickMin; % if thickness is less than ThickMin then further new thickness constraints must be introduced
-I=F1.h<CtrlVar.ThickMin; % if thickness is less than ThickMin then further new thickness constraints must be introduced
+% (14 Oct 2026) CtrlVar.ActiveSet.ActivationTolerance (default 0): nodes are only activated if their thickness is less than
+% ThickMin*(1-ActivationTolerance). Nodes with thickness slightly below ThickMin, ie within this tolerance, are accepted as they are (they
+% are not set to ThickMin, the solution satisfies the discretised equations, and mass is conserved). This is the counterpart, for
+% activations, of CtrlVar.ActiveSet.ReleaseAlpha for releases.
+ActTol=0 ; if isfield(CtrlVar,"ActiveSet") && isfield(CtrlVar.ActiveSet,"ActivationTolerance") ; ActTol=CtrlVar.ActiveSet.ActivationTolerance ; end   % (14 Oct 2026)
+I=F1.h<CtrlVar.ThickMin*(1-ActTol); % if thickness is less than ThickMin then further new thickness constraints must be introduced
 
 NewActive=find(I);
 NewActive=setdiff(NewActive,BCs1.hFixedNode) ;  % do not add active thickness constraints for nodes that already are included in the user-defined thickness boundary conditions,
@@ -340,6 +366,11 @@ end
 
 
 % LastActiveSet is simply a copy of hPosNode at the beginning of the call
+% (13 Oct 2026) Nodes with user-defined thickness boundary conditions (BCs1.hFixedNode) must not also be in the active set, as this
+% results in duplicate thickness constraints. This is also done at the start, but must be repeated here as nodes may have been added
+% above, in particular the level-set constraints (F1.LSFMask.NodesOut).
+BCs1.hPosNode=setdiff(BCs1.hPosNode,BCs1.hFixedNode) ;
+
 DeActivated=setdiff(LastActiveSet,BCs1.hPosNode)   ; % nodes in last active set that are no longer in the new one
 Activated=setdiff(BCs1.hPosNode,LastActiveSet)  ; % nodes in new active set that were not in the previous one
 
@@ -430,13 +461,17 @@ BCs1.hPosValue=BCs1.hPosNode*0+CtrlVar.ThickMin;
 ChangeInActiveSet=setxor(BCs1.hPosNode,LastActiveSet) ;
 nChangeInActiveSet=numel(ChangeInActiveSet);
 %if nChangeInActiveSet == 0  ||  isActiveSetCyclical  % 1 Sept 2024: Decided that if active set changed, then
-%isActiveSetModified=true, even if the active set has become cyclical. 
-if nChangeInActiveSet == 0  
+%isActiveSetModified=true, even if the active set has become cyclical.
+if nChangeInActiveSet == 0
     isActiveSetModified=false;
-    fprintf("ActiveSetUpdate: Active set not modified.\n")
+    if CtrlVar.InfoLevelNonLinIt>=10 && CtrlVar.ThicknessConstraintsInfoLevel>1
+        fprintf("ActiveSetUpdate: Active set not modified.\n")
+    end
 else
     isActiveSetModified=true;
-    fprintf("ActiveSetUpdate: Active set modified.\n")
+    if CtrlVar.InfoLevelNonLinIt>=10 && CtrlVar.ThicknessConstraintsInfoLevel>1
+        fprintf("ActiveSetUpdate: Active set modified.\n")
+    end
 end
 
 
