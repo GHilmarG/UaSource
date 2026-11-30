@@ -4,6 +4,57 @@
 % 
 % *Change Log* _October 2026_
 %
+% * ElementErrorEstimator.m rewritten (30 November 2026). The previous version (kept for the time being, commented out, at the end of the
+% file) did not calculate the recovery-based (Zienkiewicz-Zhu) error estimate it referred to (Grätsch & Bathe, 2005): it returned
+% |int_K (e*-e_h) dA|, the absolute value of the element integral of the signed difference between the L2-projected and the FE
+% effective strain rates. The signed difference cancels within each element; for linear elements, where e_h is constant over each
+% element, only the offset between the two fields was seen, and not the variation of the recovered field across the element, which
+% is the main part of the error (the integral of e*-e_h over the domain is zero by construction of the L2 projection). On the
+% MismipPlus and 1dIceStream end states the old R was a median of 53-65% of its no-cancellation bound, and only about two thirds of
+% the 10% of elements with the largest errors were among the 10% with the largest R. Also, only the effective strain rate (not the
+% components) and only ub, vb were used, and R had units (strain rate times area), so that the absolute thresholds Rcrit used in the
+% examples depended on the mesh and the problem.
+% Now: [eta,Info]=ElementErrorEstimator(CtrlVar,MUA,F,Method=,Norm=,Recovery=,Tolerance=). The strain-rate components of the total
+% velocities are L2-projected onto the nodes (one ProjectFintOntoNodes call), and eta_K=(int_K w|e*-e_h|^2 dA)^(1/2), with
+% |d|^2=dxx^2+dyy^2+dxx dyy+dxy^2 and w=1 (Norm="L2", default) or w=4 eta h (Norm="energy", the secant SSA energy norm). Info
+% contains mesh- and unit-independent measures following Zienkiewicz & Zhu (1987): the global relative error etaRel=eta/||e*||, the
+% ratio xi=eta_K/ePerm to the permissible element error ePerm=Tolerance*||e*||/sqrt(Nele) (xi>1: refine), and suggested element
+% sizes hNew=hEle*xi^(-1/p) (also averaged onto the nodes, hNewNodes, for EleSizeDesired). Method ("residual", "dwr", "hessian")
+% and Recovery ("SPR") options are reserved for further estimators, and give a not-implemented error for now.
+% Checked: agrees with an independent calculation to rounding error; for a manufactured velocity field with known strain rates on
+% the 50 km and 10 km Thule meshes, the effectivity (estimated/true error) is 0.997 on both meshes, the element-wise rank correlation
+% with the true error 0.93 and 0.99, and the relative error decreases as O(h) (0.289 -> 0.054 for a factor of 5 in h).
+% Examples updated to R=Info.xi, Rcrit=1, Tolerance=0.05: UaExamples/1dIceStream, UaExamples/RadialIceCap, UaTests/MismipPlus
+% (DefineDesiredEleSize.m). 1dIceStream now ends with 4120 elements and a relative strain-rate error of 1.1% (previously 42070
+% elements, with the absolute threshold Rcrit=10), run time 88 s.
+%
+% * Adaptive meshing, performance and a fix (30 November 2026). Profiling AdaptMesh2025.m on the Thule, 1dIceStream and MismipPlus
+% examples showed that, apart from plotting, most of its time went to the range-based refinement around grounding lines and calving
+% fronts and to building the assembly patterns of meshes that are only intermediate.
+% (1) NewDesiredEleSizesAndElementsToRefineOrCoarsen2.m: for range-based refinement (CtrlVar.MeshAdapt.GLrange and CFrange), the
+% distance from each node to the nearest point along the grounding lines, and along the calving fronts, is now calculated once with a
+% single knnsearch (new local function DistanceToNearestPoint), and the nodes within each range are found by comparing with that
+% distance. Previously, FindAllNodesWithinGivenRangeFromGroundingLine.m did a rangesearch from every point along the front (about 1000
+% points) for each row of GLrange and CFrange, followed by unique() over the strongly overlapping results, and a KD-tree of all nodes
+% was built in each call. The same nodes are found (identical EleSizeDesired, ElementsToBeRefined and ElementsToBeCoarsened for the
+% MismipPlus and Thule restart states). MismipPlus (three GLrange rows, meshes of up to 70k elements, 102 adapt-mesh iterations):
+% NewDesiredEleSizesAndElementsToRefineOrCoarsen2 39 s -> 6 s; a single call on the 35k-node mesh 1.15 s -> 0.42 s.
+% FindAllNodesWithinGivenRangeFromGroundingLine.m is no longer called by Ua, but is kept.
+% (2) Assembly patterns (AssemblyPatternCache.m) are deferred during the adapt-mesh iterations: AdaptMesh2025.m sets the new
+% CtrlVar.MUA.AssemblyPattern.Defer=true in its local CtrlVar, so that CreateMUA.m and UpdateMUA.m do not build them for the
+% intermediate meshes (UpdateMUA.m removes patterns of a previous connectivity in this case). They are built for the final mesh at
+% the end of the mesh adaptation (UpdateMUA with Defer false), and ahead of the uv solves of the strain-rate refinement criteria in
+% NewDesiredEleSizesAndElementsToRefineOrCoarsen2.m. Number of pattern builds: Thule 36 -> 21, 1dIceStream 78 -> 30, MismipPlus
+% 65 -> 25. Patterns built by UpdateMUA after a deferral are identical to those built by CreateMUA.
+% (3) AdaptMesh2025.m: whether uv is to be recalculated after the mesh adaptation (isMeshChanged) was decided by comparing the final
+% mesh with MUAold, which since 2025 is updated in each adapt-mesh iteration, ie with the input mesh of the last iteration only. As
+% the iteration typically stops after an iteration that leaves the mesh unchanged, isMeshChanged was then false even if the mesh had
+% changed, and uv was not recalculated even with CtrlVar.InitialDiagnosticStepAfterRemeshing=true or new outside nodes. The final mesh
+% is now compared with the mesh on input (new variable MUAin).
+% Checked: the three examples give the same meshes (number of elements at each adaptation) and the same numbers of time steps and uv
+% and uvh solves as before. The AdaptMesh2025.m time excluding plotting was roughly halved in MismipPlus (timings on the laptop varied
+% by up to a factor of two between runs, so only call counts and component times are compared).
+%
 % * UaPardisoSolve.m, cost of the solves and of the accuracy check (24 November 2026):
 % (1) No iterative refinement unless pivots were perturbed, for the symmetric positive definite (uv, Cholesky) and the nonsymmetric
 % (uvh, LU) types: iparm(8)=0 instead of the default 2, set in the new local function NewPardisoHandle. The default carries out two

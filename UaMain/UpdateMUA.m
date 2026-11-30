@@ -94,6 +94,11 @@ if  ~isfield(CtrlVar,'InfoLevel')
     CtrlVar.InfoLevel=1;
 end
 
+% (30 Nov 2026) If CtrlVar.MUA.AssemblyPattern.Defer is true, no assembly patterns are built here (see CreateMUA.m and AdaptMesh2025.m).
+% Patterns of a previous connectivity are then removed, so that they are built anew in a later call with Defer false.
+DeferPatterns=isfield(CtrlVar.MUA,"AssemblyPattern") && isstruct(CtrlVar.MUA.AssemblyPattern) ...
+    && isfield(CtrlVar.MUA.AssemblyPattern,"Defer") && CtrlVar.MUA.AssemblyPattern.Defer ;
+
 if ~isfield(CtrlVar,'FindMUA_Boundary')
     CtrlVar.FindMUA_Boundary=0;
 end
@@ -203,7 +208,13 @@ if MeshHasChanged
     end
 
     if isfield(CtrlVar.MUA,"AssemblyPattern")
-        if (CtrlVar.MUA.AssemblyPattern.uv || CtrlVar.MUA.AssemblyPattern.uvh || (isfield(CtrlVar.MUA.AssemblyPattern,"h") && CtrlVar.MUA.AssemblyPattern.h)) && TopologyHasChanged   % (17 Oct 2026) the patterns only depend on the connectivity
+        if DeferPatterns
+            if TopologyHasChanged
+                MUA.uvAssemblyPattern=[];
+                MUA.uvhAssemblyPattern=[];
+                MUA.hAssemblyPattern=[];
+            end
+        elseif (CtrlVar.MUA.AssemblyPattern.uv || CtrlVar.MUA.AssemblyPattern.uvh || (isfield(CtrlVar.MUA.AssemblyPattern,"h") && CtrlVar.MUA.AssemblyPattern.h)) && TopologyHasChanged   % (17 Oct 2026) the patterns only depend on the connectivity
             [MUA.uvAssemblyPattern,MUA.uvhAssemblyPattern,MUA.hAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);   % (31 Oct 2026) and the h pattern
         end
     end
@@ -325,43 +336,43 @@ end
 
 
 
-if CtrlVar.MUA.AssemblyPattern.uv && CtrlVar.MUA.AssemblyPattern.uvh
+if CtrlVar.MUA.AssemblyPattern.uv && CtrlVar.MUA.AssemblyPattern.uvh && ~DeferPatterns
     if isempty(MUA.uvAssemblyPattern)  &&  isempty(MUA.uvhAssemblyPattern)
         [MUA.uvAssemblyPattern,MUA.uvhAssemblyPattern,MUA.hAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
     end
 end
 
 
-if CtrlVar.MUA.AssemblyPattern.uv && isempty(MUA.uvAssemblyPattern)
+if CtrlVar.MUA.AssemblyPattern.uv && isempty(MUA.uvAssemblyPattern) && ~DeferPatterns
     MUA.uvAssemblyPattern=AssemblyPatternCache(CtrlVar,MUA);
 end
 
 
-if CtrlVar.MUA.AssemblyPattern.uvh && isempty(MUA.uvhAssemblyPattern)
+if CtrlVar.MUA.AssemblyPattern.uvh && isempty(MUA.uvhAssemblyPattern) && ~DeferPatterns
     [~,MUA.uvhAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
 end
 
-if CtrlVar.MUA.AssemblyPattern.h && isempty(MUA.hAssemblyPattern)   % (31 Oct 2026), eg a mesh from a file written before the h pattern existed
+if CtrlVar.MUA.AssemblyPattern.h && isempty(MUA.hAssemblyPattern) && ~DeferPatterns   % (31 Oct 2026), eg a mesh from a file written before the h pattern existed
     [~,~,MUA.hAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
 end
 
 
 %% it is possible that the mesh has not changed, but the AssemblyPattern is outdated.
-if CtrlVar.MUA.AssemblyPattern.uv  && MUA.uvAssemblyPattern.neq ~= 2* MUA.Nnodes
+if CtrlVar.MUA.AssemblyPattern.uv  && ~DeferPatterns && MUA.uvAssemblyPattern.neq ~= 2* MUA.Nnodes
 
  
     MUA.uvAssemblyPattern=AssemblyPatternCache(CtrlVar,MUA);
 
 end
 
-if CtrlVar.MUA.AssemblyPattern.uvh  && MUA.uvhAssemblyPattern.neq ~= 3* MUA.Nnodes
+if CtrlVar.MUA.AssemblyPattern.uvh  && ~DeferPatterns && MUA.uvhAssemblyPattern.neq ~= 3* MUA.Nnodes
 
   
     [~,MUA.uvhAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
 
 end
 
-if CtrlVar.MUA.AssemblyPattern.h  && MUA.hAssemblyPattern.neq ~= MUA.Nnodes
+if CtrlVar.MUA.AssemblyPattern.h  && ~DeferPatterns && MUA.hAssemblyPattern.neq ~= MUA.Nnodes
     [~,~,MUA.hAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);
 end
 

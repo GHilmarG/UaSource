@@ -22,8 +22,12 @@ narginchk(7,7)
 % Calculate current element sizes
 EleArea=TriAreaFE(MUA.coordinates,MUA.connectivity);
 
-M= Ele2Nodes(MUA.connectivity,MUA.Nnodes);
-EleSizeCurrent=sqrt(M*EleArea);  % Elesizes around nodes
+% (30 Nov 2026) Mean area of the elements around each node, using accumarray. Previously the sparse averaging matrix of Ele2Nodes.m
+% was built and rescaled in each call, only to be used once here (35k nodes: 0.030 s per call instead of 0.002 s).
+NodesOfElements=MUA.connectivity(:);
+AreaSum=accumarray(NodesOfElements,repmat(EleArea,MUA.nod,1),[MUA.Nnodes 1]);
+ElePerNode=accumarray(NodesOfElements,1,[MUA.Nnodes 1]);
+EleSizeCurrent=sqrt(AreaSum./ElePerNode);  % Elesizes around nodes
  
 
 xNod=MUA.coordinates(:,1) ; yNod=MUA.coordinates(:,2);
@@ -67,6 +71,10 @@ for I=1:numel(CtrlVar.ExplicitMeshRefinementCriteria)
             u=F.ub+F.ud ; v=F.vb+F.vd;
             
             if (RunInfo.MeshAdapt.isChanged  && ~isCalculated) || (all(u==0) && all(v==0))
+                % (30 Nov 2026) the assembly patterns are deferred during the adapt-mesh iterations (see AdaptMesh2025.m), build them ahead of the uv solve
+                CtrlVarPattern=CtrlVar;
+                CtrlVarPattern.MUA.AssemblyPattern.Defer=false;
+                MUA=UpdateMUA(CtrlVarPattern,MUA);
                 [UserVar,RunInfo,F,l]= uv(UserVar,RunInfo,CtrlVar,MUA,BCs,F,l);
                 isCalculated=true;
                 RunInfo.Forward.ubvbRecalculatedOnNewMesh=isCalculated;
@@ -83,6 +91,10 @@ for I=1:numel(CtrlVar.ExplicitMeshRefinementCriteria)
             
             if (RunInfo.MeshAdapt.isChanged  && ~isCalculated) || (all(u==0) && all(v==0))
                
+                % (30 Nov 2026) the assembly patterns are deferred during the adapt-mesh iterations (see AdaptMesh2025.m), build them ahead of the uv solve
+                CtrlVarPattern=CtrlVar;
+                CtrlVarPattern.MUA.AssemblyPattern.Defer=false;
+                MUA=UpdateMUA(CtrlVarPattern,MUA);
                 [UserVar,RunInfo,F,l]= uv(UserVar,RunInfo,CtrlVar,MUA,BCs,F,l);
                 isCalculated=true;
                 RunInfo.Forward.ubvbRecalculatedOnNewMesh=isCalculated;
@@ -243,8 +255,12 @@ isRangeBased=isfield(CtrlVar,'MeshAdapt') && (~isempty(CtrlVar.MeshAdapt.GLrange
 
 if isRangeBased
     
-    cooA=[MUA.coordinates(:,1) MUA.coordinates(:,2)];
-    KdTree=KDTreeSearcher(cooA) ;
+    % (30 Nov 2026) For each front (grounding lines, calving fronts), the distance from every node to the nearest point along the
+    % front is calculated once, using a single nearest-neighbour search (DistanceToNearestPoint, below), and the nodes within each of
+    % the distances in CtrlVar.MeshAdapt.GLrange and CFrange are then found by comparing with that distance. Previously, a rangesearch
+    % from every point along the front was done for each row of GLrange and CFrange (FindAllNodesWithinGivenRangeFromGroundingLine.m),
+    % followed by unique() over the (strongly overlapping) results. This gives the same nodes, and is much faster on meshes that are
+    % fine near the fronts (see UaChangeLog.m).
     CtrlVar.PlotGLs=0; CtrlVar.GLsubdivide=1; CtrlVar.LineUpGLs=0;
     
     if ~isempty(CtrlVar.MeshAdapt.GLrange)
@@ -252,6 +268,7 @@ if isRangeBased
         %fprintf('Remeshing based on distance of nodes from grounding line.\n')
         
         [xGL,yGL]=PlotGroundingLines(CtrlVar,MUA,F.GF);  % no need to align GL.
+        DistGL=DistanceToNearestPoint(xNod,yNod,xGL,yGL);
         for I=1:size(CtrlVar.MeshAdapt.GLrange,1)
             
             ds=CtrlVar.MeshAdapt.GLrange(I,1);
@@ -266,7 +283,7 @@ if isRangeBased
             if CtrlVar.InfoLevelAdaptiveMeshing>=10
                 fprintf('Nodes within the distance of %g from the grounding line are given the target element size %g \n',ds,dh)
             end
-            [ID,~,~,KdTree]=FindAllNodesWithinGivenRangeFromGroundingLine(CtrlVar,MUA,xGL,yGL,ds,KdTree);
+            ID=DistGL<=ds;
             
             EleSizeIndicator(ID)=dh;
             EleSizeDesired=min(EleSizeDesired,EleSizeIndicator);
@@ -280,6 +297,7 @@ if isRangeBased
        
         
         [xCF,yCF]=PlotCalvingFronts(CtrlVar,MUA,F);
+        DistCF=DistanceToNearestPoint(xNod,yNod,xCF,yCF);
         for I=1:size(CtrlVar.MeshAdapt.CFrange,1)
             
             ds=CtrlVar.MeshAdapt.CFrange(I,1);
@@ -294,7 +312,7 @@ if isRangeBased
             if CtrlVar.InfoLevelAdaptiveMeshing>=10
                 fprintf('Nodes within the distance of %g from calving fronts are given the target element size %g \n',ds,dh)
             end
-            [ID,~,~,KdTree]=FindAllNodesWithinGivenRangeFromGroundingLine(CtrlVar,MUA,xCF,yCF,ds,KdTree);
+            ID=DistCF<=ds;
             
             EleSizeIndicator(ID)=dh;
             EleSizeDesired=min(EleSizeDesired,EleSizeIndicator);
@@ -421,6 +439,35 @@ if   CtrlVar.doplots==1 && CtrlVar.doAdaptMeshPlots && CtrlVar.InfoLevelAdaptive
     end
     
     
+end
+
+end
+
+
+
+function D=DistanceToNearestPoint(x,y,xP,yP)
+
+%%
+% (30 Nov 2026) Distance from each node (x,y) to the nearest of the points (xP,yP), eg the points along grounding lines or calving
+% fronts as returned by PlotGroundingLines.m and PlotCalvingFronts.m. NaN (segment separators) are ignored.
+%
+% A node is within the distance ds of at least one of the points if and only if D<=ds, so one nearest-neighbour search replaces a
+% range search from each of the points for each distance ds.
+%
+% If there are no points, D is inf at all nodes.
+%
+%%
+
+P=[xP(:) yP(:)];
+P=P(all(isfinite(P),2),:);
+
+if isempty(P)
+    D=inf(numel(x),1);
+    return
+end
+
+[~,D]=knnsearch(P,[x(:) y(:)]);
+
 end
 
 
