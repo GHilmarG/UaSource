@@ -893,7 +893,7 @@ while iFile<=nFiles   % loop over data
                 elseif contains(options.PlotType,"-dhdt-")
 
                     [~,cbarB]=PlotMeshScalarVariable(CtrlVar,MUA,F.dhdt) ;
-                    title(cbarB,"$dh/dt\, (\mathrm{m/yr})$",Interpreter="latex")  ;
+                    title(cbarB,"$\dot{h}\, (\mathrm{m/yr})$",Interpreter="latex")  ;
                     ax1=gca;
                     clim(ax1,[-10 10])
                     CM=cmocean('-balanced',25,'pivot',0) ; colormap(CM);

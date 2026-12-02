@@ -4,6 +4,15 @@
 % 
 % *Change Log* _October 2026_
 %
+% * ProjectFintOntoNodes.m (1 December 2026): now also accepts the older calling form ProjectFintOntoNodes(MUA,f1,f2,...), i.e. without
+% CtrlVar. After the signature was changed to ProjectFintOntoNodes(CtrlVar,MUA,...), calls in the old form failed (MUA was taken as
+% CtrlVar and the first field as MUA), for example in CalcIceShelfMeltRates.m, and so also in the -DMR- option of DefineMassBalance.m
+% in the PIG-TWG runs. If the first input is a mesh structure (has the fields connectivity and Nele), the inputs are shifted and
+% CtrlVar is set to empty (CtrlVar is not used in the projection). Both forms give identical results. Callers still using the old
+% form: CGuesstimate.m, CalcBasalMeltDueToSlidingAndTempChangesExample.m, CalcDrivingStress.m, CalcIceShelfMeltRates.m,
+% CalcNodalStrainRates.m, CalcSpin.m, CalvingRate2CalvingVelocity.m, GroundingLineFluxEstimatesUsingLineAndAreaIntegration.m,
+% IceVelocity2CalvingRate.m and UaPlots.m (all in UaUtilities).
+%
 % * ElementErrorEstimator.m rewritten (30 November 2026). The previous version (kept for the time being, commented out, at the end of the
 % file) did not calculate the recovery-based (Zienkiewicz-Zhu) error estimate it referred to (Grätsch & Bathe, 2005): it returned
 % |int_K (e*-e_h) dA|, the absolute value of the element integral of the signed difference between the L2-projected and the FE
