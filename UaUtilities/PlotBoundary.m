@@ -70,7 +70,7 @@ if ~isfield(Boundary,'x') || ~isfield(Boundary,'y')
     
 end
 
-plot(Boundary.x/CtrlVar.PlotXYscale,Boundary.y/CtrlVar.PlotXYscale,varargin{:}) ;
+plot(Boundary.x/CtrlVar.PlotXYscale,Boundary.y/CtrlVar.PlotXYscale,varargin{:},DisplayName="Domain boundary") ;
 
 % plot boundary elements,  do not label nodes or elements here because
 % the labeling will be incorrect
