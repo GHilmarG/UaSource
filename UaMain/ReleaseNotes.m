@@ -149,7 +149,14 @@
 % more robust. 
 %
 %
+<<<<<<< HEAD
+%   CtrlVar.ThicknessPenaltyMassBalanceFeedbackSoftPlus.K=100;     % 1/timeexit
+%   CtrlVar.ThicknessPenaltyMassBalanceFeedbackSoftPlus.l=NaN;     % l=lRel*delta
+%   CtrlVar.ThicknessPenaltyMassBalanceFeedbackSoftPlus.lRel=0.1;
+%   CtrlVar.ThicknessPenaltyMassBalanceFeedbackSoftPlus.deltaAbs=0.1;
+=======
 % * Reactions of the thickness constraints as an output:
+>>>>>>> e9430288328d5fae340f51fb264163bf41a6552b
 %
 % The equivalent local mass-balance rate of the thickness constraints is now provided as an output field, F.ah (units of distance per
 % time, eg m/yr), positive where the constraints add ice and negative where they remove ice. 

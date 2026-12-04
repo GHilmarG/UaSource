@@ -86,6 +86,7 @@ MUAnew=MUAold;
 Fnew=Fold;
 BCsNew=BCsOld;
 lnew=lold;
+MUAin=MUAold ;  % (30 Nov 2026) the mesh on input. MUAold is updated in each adapt-mesh iteration below, MUAin is not.
 % RuvNew=RuvOld;
 
 %%
@@ -97,6 +98,12 @@ xGLold=[] ; yGLold=[]; GLgeoold=[];
 %%
 
 CtrlVar.Parallel.BuildWorkers=false ; % don't build workers during adapt meshing, only do so ahead of a uv or uvh solve
+
+% (30 Nov 2026) Most meshes created during the adapt-mesh iterations are only intermediate, so their assembly patterns (see
+% AssemblyPatternCache.m) are not built by CreateMUA.m and UpdateMUA.m. They are built ahead of any uv solve during the iterations
+% (see NewDesiredEleSizesAndElementsToRefineOrCoarsen2.m), and for the final mesh at the end of the mesh adaptation, below.
+% CtrlVar is local to this function, so this has no effect outside of it.
+CtrlVar.MUA.AssemblyPattern.Defer=true;
 
 %%
 
@@ -473,6 +480,11 @@ if contains(AdaptMeshMethod,"-activation-")
 end
 %%
 
+% (30 Nov 2026) Build the assembly patterns of the final mesh (deferred during the adapt-mesh iterations, see above). If the mesh has not
+% changed, the patterns are already there and nothing is done.
+CtrlVar.MUA.AssemblyPattern.Defer=false;
+MUAnew=UpdateMUA(CtrlVar,MUAnew);
+
 
 if CtrlVar.InfoLevelAdaptiveMeshing>=1
     fprintf('After remeshing: ') ;
@@ -539,7 +551,10 @@ end
 isMeshingLocalWithSmoothing=(contains(CtrlVar.MeshRefinementMethod,"explicit:local:red-green","IgnoreCase",true) && CtrlVar.LocalAdaptMeshSmoothingIterations>0);
 
 
-isMeshChanged=HasMeshChanged(MUAold,MUAnew);
+% (30 Nov 2026) Compare with the mesh on input (MUAin), not with MUAold, which is the input mesh of the last adapt-mesh iteration only.
+% The last iteration typically leaves the mesh unchanged (this is when the iteration stops), so that the comparison with MUAold gave
+% false even if the mesh had changed in earlier iterations, and uv was then not recalculated when it should have been.
+isMeshChanged=HasMeshChanged(MUAin,MUAnew);
 
 % isRecalculateVelocities=isMeshChanged ||  isNewOutsideNodes  || CtrlVar.InitialDiagnosticStepAfterRemeshing || ~isMeshingLocalWithoutSmoothing ;
 % Only recalculate uv if either: (1) we have new outside nodes,
