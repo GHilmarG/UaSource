@@ -522,7 +522,7 @@ if options.PlotGroundingLines
 
         hgl=F.rhow*(F.S-F.B)./F.rho;
         gf=F.h-hgl ;
-        CtrlVar.GLthreshold=0.
+        CtrlVar.GLthreshold=0;
         if numel(gf)==MUA.Nnodes
             CtrlVar.DisplayName="Grounding lines";
             [xGL,yGL]=PlotGroundingLines(CtrlVar,MUA,gf,[],[],[],color=options.GroundingLineColor);

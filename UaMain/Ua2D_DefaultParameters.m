@@ -1020,6 +1020,9 @@ CtrlVar.Inverse.HVP.Type="-GN-" ;
 CtrlVar.Inverse.HessianVectorBased.MaxInnerIterations=200;     % maximum number of CG iterations for each Newton step
 CtrlVar.Inverse.HessianVectorBased.InitialTrustRegionRadius=[];   % initial trust-region radius in the G norm. Default (empty): sqrt(number of parameters)
 CtrlVar.Inverse.HessianVectorBased.MaxForcingTerm=0.1;          % upper limit of the relative tolerance of the inner CG iteration (Eisenstat-Walker forcing term). (16 Nov 2026) 0.5 -> 0.1: Hessian-vector products are cheap compared with the work done once per Newton step
+CtrlVar.Inverse.HessianVectorBased.GradientReductionFactor=1e6;         % (3 Dec 2026) exit if the gradient norm ||g||_G has been reduced by this factor (previously fixed at 1e10)
+CtrlVar.Inverse.HessianVectorBased.CostFunctionRelativeTolerance=1e-6;  % (3 Dec 2026) exit if J has decreased by less than this (relative to J) over the last ...
+CtrlVar.Inverse.HessianVectorBased.CostFunctionToleranceIterations=10;  % ... this number of accepted iterations. CostFunctionRelativeTolerance=0 switches this off.
 CtrlVar.Inverse.HessianVectorBased.Bounds="-projected-";         % "-projected-": bounds imposed explicitly (projected Newton, no box transform), or "-BoxTransform-"
 CtrlVar.Inverse.HessianVectorBased.NodalTrustRegionScaling="off";  % "off", "on" or "auto" (experimental): trust region ||s||_M<=Delta with M=G+diag(w), the weights w increased where the model fails locally (eg close to flotation). "auto": switched on once the trust region has collapsed
 CtrlVar.Inverse.HessianVectorBased.AutoCollapseFactor=1e-2;    % "auto": the trust region is considered collapsed if Delta < AutoCollapseFactor * (largest Delta in the run)

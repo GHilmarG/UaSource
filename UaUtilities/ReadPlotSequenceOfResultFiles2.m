@@ -83,7 +83,7 @@ arguments
     options.isCenterLineProfile logical= false ;
     options.VAFBoundary (:,2) double = NaN
     options.PlotPolygon (:,:) double = NaN
-
+    options.VideoFileDirectory (1,1) string = ""
 end
 
 % If no video file name given, create something sensible..
@@ -96,6 +96,15 @@ if options.VideoFileName==""
         options.VideoFileName="VideoFile"+options.PlotType+options.FileNameSubstring;
 
     end
+
+
+
+    if options.VideoFileDirectory==""
+        options.VideoFileDirectory=pwd;
+    end
+
+    options.VideoFileName = fullfile(options.VideoFileDirectory,options.VideoFileName);
+
 end
 
 % if no FileNameSubstring was given, include all *.mat files
@@ -1414,7 +1423,7 @@ if CreateVideo
     close(vidObj);
     fprintf('\n video file closed \n')
     fprintf("Video file: %s  \n ",options.VideoFileName)
-    fprintf("saved in folder %s \n",pwd)
+   
 end
 
 

@@ -4,6 +4,50 @@
 % 
 % *Change Log* _October 2026_
 %
+% * ReduceMUA.m (new, UaUtilities, 4 December 2026): sets the large fields of MUA that can be recalculated to empty, for saving MUA in
+% results files: the assembly patterns (uv, uvh, h), M, dM, MC, Mp, Dxx, Dyy, Deriv, DetJ, workers and workersKey. All other fields
+% are kept, including coordinates, connectivity, Boundary and MeshKey. For the 5 km PIG-TWG mesh (83,632 nodes) MUA goes from 242 MB
+% to 9 MB, and a results file from 115 MB to 19 MB. The fields are recalculated with MUA=UpdateMUA(CtrlVar,MUA) (tested: assembly
+% patterns, M, and with CtrlVar.MUA.StiffnessMatrix=true Dxx and Dyy, identical to the originals). For post-processing that needs only
+% M, set CtrlVar.MUA.AssemblyPattern.uv/.uvh/.h=false ahead of UpdateMUA. Used in DefineOutputs.m of UaTests/Calving/PIG-TWG ahead
+% of saving the results (MUA is restored after the save).
+% * UpdateMUA.m (4 December 2026): Dxx and Dyy are now also recalculated if they are empty (eg after ReduceMUA.m), not only if the
+% field is missing or the mesh derivatives have changed.
+%
+% * UaOptimisationHessianVectorBased.m (3 December 2026): two new exit criteria, with new parameters (also in Ua2D_DefaultParameters.m):
+%   - CtrlVar.Inverse.HessianVectorBased.GradientReductionFactor (default 1e6): exit if the (projected) gradient norm ||g||_G has been
+%     reduced by this factor relative to its value at the start of the call. Previously this factor was fixed at 1e10.
+%   - CtrlVar.Inverse.HessianVectorBased.CostFunctionRelativeTolerance (default 1e-6) and ...CostFunctionToleranceIterations (default
+%     10): exit if J has decreased by less than CostFunctionRelativeTolerance*|J| over the last CostFunctionToleranceIterations accepted
+%     iterations. CostFunctionRelativeTolerance=0 switches this off.
+%   Reason: without these, the iteration (in particular with the full Hessian, CtrlVar.Inverse.HVP.Type="-full-") continued with ever
+%   longer CG solves (often up to MaxInnerIterations) for tiny steps until the trust region collapsed. In a 5 km re-inversion (PIG-TWG)
+%   the last 43 of 153 iterations (52 of 132 min) changed J by less than 1e-6 (relative). GradientReductionFactor=1e10 and
+%   CostFunctionRelativeTolerance=0 restore the previous behaviour. Note that the defaults change when existing HVB inversions stop.
+%
+% * TestHJacobian.m (new, 3 December 2026): Taylor test of the Jacobian of the thickness equation alone, as assembled by
+% MassContinuityEquationAssembly.m and solved in the -uv-h- time stepping (MassContinuityEquationNewtonRaphson.m), with the
+% velocities kept fixed. It is the h-equation analogue of TestuvhJacobian.m: remainders, observed order and relative errors are
+% defined in the same way. Usage: Results=TestHJacobian(UserVar,CtrlVar,MUA,F0,F1,BCs1,Options), with Options.Directions ("h",
+% "Newton"), .Epsilon, .CtrlVar, .NewtonDirection, .Seed and .Print. TestUaCompiled.m has a new test
+% testHJacobianMassBalanceFeedback, for the vectorised and the compiled h assembly, with MassBalanceGeometryFeedback=3, the same
+% non-linear mass balance and dt=1 as testUvhJacobianMassBalanceFeedback, on its own and together with the thickness penalty (at
+% integration points and nodal) and the level-set mass-balance feedback, and with the dabdh=0 sensitivity check. Result: the h
+% Jacobian is consistent with the residual in all these cases (order 2.00, smallest relative error 5e-11 to 1e-9, both assemblies);
+% with dabdh=0 the order drops to 1.00. The same options in the uvh system (TestuvhJacobian.m) also give order 2.00. All 100 tests
+% of TestUaCompiled pass.
+%
+% * TestUaCompiled.m (3 December 2026): new test testUvhJacobianMassBalanceFeedback, a Taylor test (TestuvhJacobian.m) of the uvh
+% Jacobian with the mass-balance geometry feedback switched on (CtrlVar.MassBalanceGeometryFeedback=3), for the vectorised and the
+% compiled assembly. It uses a DefineMassBalance.m with a non-linear mass balance, as=0.3+0.2 sin(h/150) and ab=-2e-6 h^2, whose nodal
+% derivatives da/dh vary within the elements, and dt=1 so that the term dt theta rho da/dh is not negligible. With the exact derivatives
+% the remainder must decrease with second order in all blocks (it does: order 2.00, smallest relative error about 5e-11 in the
+% thickness rows, both assemblies). As a check that the test is sensitive, the same test with dabdh=0 must give first order in the
+% thickness rows (it does). This confirms the nodal treatment of da/dh in uvhNodalLoopSSTREAM_v2.m and uvhElementKernel.m: the
+% mass balance at an integration point is interpolated from the nodal values, so d a_int/d h_j = N_j (da/dh)_j. The mass-balance
+% feedback cases of testUvhOptions and testHOptions now also use this non-linear mass balance (previously da/dh was constant, so that
+% a nodal and an integration-point treatment of da/dh could not be distinguished). All 92 tests of TestUaCompiled pass.
+%
 % * ProjectFintOntoNodes.m (1 December 2026): now also accepts the older calling form ProjectFintOntoNodes(MUA,f1,f2,...), i.e. without
 % CtrlVar. After the signature was changed to ProjectFintOntoNodes(CtrlVar,MUA,...), calls in the old form failed (MUA was taken as
 % CtrlVar and the first field as MUA), for example in CalcIceShelfMeltRates.m, and so also in the -DMR- option of DefineMassBalance.m

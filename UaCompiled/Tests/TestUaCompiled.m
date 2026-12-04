@@ -22,6 +22,11 @@ classdef TestUaCompiled < matlab.unittest.TestCase
     %   - the basal drag, effective viscosity and floating mask at the integration points (OnlyCalcBasalDragAndEffectiveViscosity);
     %   - that a quadrature rule outside the compiled range (42 points) falls back to the vectorised assembly, with identical results;
     %   - one implicit uvh time step (uvh.m, Newton-Raphson): the same number of iterations, and the same solution to rounding errors.
+%   - (3 Dec 2026) that the uvh Jacobian is consistent with the residual when the mass-balance geometry feedback is on
+%     (CtrlVar.MassBalanceGeometryFeedback=3), for both assemblies: Taylor test with TestuvhJacobian.m, a non-linear mass balance a(h)
+%     whose nodal derivatives da/dh vary within the elements, and dt=1 so that the da/dh term matters. The remainder must decrease
+%     with second order in all blocks. As a check that the test is sensitive, the same test with dabdh=0 (derivative missing) must
+%     give first order in the thickness rows.
     %
     % uv assembly (uvMatrixAssemblySSTREAM.m), tests testUv*:
     %   - for each sliding law with and without melange, element type and quadrature rule, that the compiled path is actually used, and
@@ -39,6 +44,10 @@ classdef TestUaCompiled < matlab.unittest.TestCase
     %   - one h solve (MassContinuityEquationNewtonRaphson.m, with thickness penalty, so non-linear): the same number of iterations,
     %     and the same solution to rounding errors;
     %   - that complex-valued input is an error (not a fallback).
+%   - (3 Dec 2026) that the h Jacobian is consistent with the residual when the mass-balance geometry feedback is on, for both
+%     assemblies: Taylor test with TestHJacobian.m, the same non-linear mass balance and dt=1 as for uvh, on its own and together
+%     with the thickness penalty (at integration points and nodal) and the level-set mass-balance feedback. The remainder must
+%     decrease with second order; with dabdh=0 (derivative missing) it must drop to first order.
     %
     % All: that the MEX files are up to date (UaCompiledBuildInfo.m), testBuildInformation.
     %
@@ -70,6 +79,8 @@ classdef TestUaCompiled < matlab.unittest.TestCase
         HOption = {"Base","LevelSetFeedback","PenaltyAtIntegrationPoints","PenaltyNodal","ConstrainedNodes","MassBalanceGeometryFeedback"}
         TriNodes = struct("linear",3,"quadratic",6,"cubic",10)
         QuadratureDegree = struct("degree1",1,"degree2",2,"degree4",4,"degree8",8,"degree12",12)
+        Kernel = struct("vectorised",false,"compiled",true)
+        HJacobianOption = {"MassBalanceFeedback","PenaltyAtIntegrationPoints","PenaltyNodal","LevelSetFeedback"}
     end
 
     properties
@@ -146,7 +157,7 @@ classdef TestUaCompiled < matlab.unittest.TestCase
                     % working folder with a DefineMassBalance.m whose mass balance depends on the thickness
                     testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
                     writelines(["function [UserVar,as,ab,dasdh,dabdh]=DefineMassBalance(UserVar,CtrlVar,MUA,F)" ; ...
-                        "as=0.3+0.001*F.h ; dasdh=0.001+0*F.h ;" ; "ab=-0.002*F.h ; dabdh=-0.002+0*F.h ;" ; "end"],"DefineMassBalance.m") ;
+                        NonlinearMassBalanceText(true)],"DefineMassBalance.m") ;   % non-linear a(h): da/dh varies within the elements
                     rehash ;
                     S.CtrlVar.MassBalanceGeometryFeedback=3 ;
             end
@@ -213,6 +224,38 @@ classdef TestUaCompiled < matlab.unittest.TestCase
             testCase.verifyEqual(RI{2}.Forward.uvhIterations(1),RI{1}.Forward.uvhIterations(1),"number of Newton iterations")
             for q=["h","ub","vb"]
                 testCase.verifyLessThanOrEqual(RelDiff(F{1}.(q),F{2}.(q)),testCase.ToleranceSolve,q+" after one time step")
+            end
+        end
+
+        function testUvhJacobianMassBalanceFeedback(testCase,Kernel)
+            % (3 Dec 2026) Taylor test of the uvh Jacobian with mass-balance geometry feedback (TestuvhJacobian.m): with the exact nodal
+            % derivatives the remainder decreases with second order in all blocks; with dabdh=0 the thickness rows drop to first order
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=testCase.Base ;
+            if Kernel
+                testCase.assertCompiledPathUsed(S.CtrlVar,S.MUA,"uvh")
+            end
+            Options.Directions=["h","uvh"] ;
+            Options.Print=false ;
+            Options.CtrlVar.MassBalanceGeometryFeedback=3 ;
+            Options.CtrlVar.dt=1 ;   % so that the term dt*theta*rho*da/dh is not negligible compared with rho
+            Options.CtrlVar.uvhMatrixAssembly=S.CtrlVar.uvhMatrixAssembly ;
+            Options.CtrlVar.uvhMatrixAssembly.CompiledKernel=Kernel ;
+            for WithDerivative=[true false]
+                writelines(["function [UserVar,as,ab,dasdh,dabdh]=DefineMassBalance(UserVar,CtrlVar,MUA,F)" ; NonlinearMassBalanceText(WithDerivative)],"DefineMassBalance.m") ;
+                clear DefineMassBalance
+                rehash ;
+                R=TestuvhJacobian(S.UserVar,S.CtrlVar,S.MUA,S.F0,S.F1,S.l,S.BCs,Options) ;
+                for D=R.Directions
+                    What="uvh Jacobian, mass-balance feedback, "+ternary(Kernel,"compiled","vectorised")+", direction "+D.Name+": " ;
+                    if WithDerivative
+                        for b=1:3
+                            testCase.verifyTrue(isnan(D.Order(b)) || D.Order(b)>1.8,What+sprintf("order %g in block %i (2 expected)",D.Order(b),b))
+                        end
+                    else
+                        testCase.verifyLessThan(D.Order(3),1.5,What+"with dabdh=0 the thickness rows should be first order (is the test sensitive?)")
+                    end
+                end
             end
         end
 
@@ -323,7 +366,7 @@ classdef TestUaCompiled < matlab.unittest.TestCase
                 case "MassBalanceGeometryFeedback"   % DefineMassBalance.m in a temporary working folder, as in testUvhOptions
                     testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
                     writelines(["function [UserVar,as,ab,dasdh,dabdh]=DefineMassBalance(UserVar,CtrlVar,MUA,F)" ; ...
-                        "as=0.3+0.001*F.h ; dasdh=0.001+0*F.h ;" ; "ab=-0.002*F.h ; dabdh=-0.002+0*F.h ;" ; "end"],"DefineMassBalance.m") ;
+                        NonlinearMassBalanceText(true)],"DefineMassBalance.m") ;   % non-linear a(h): da/dh varies within the elements
                     rehash ;
                     S.CtrlVar.MassBalanceGeometryFeedback=3 ;
             end
@@ -395,6 +438,48 @@ classdef TestUaCompiled < matlab.unittest.TestCase
             testCase.verifyGreaterThan(it(1),1,"the h solve should need several Newton iterations (non-linear problem)")
             testCase.verifyEqual(it(2),it(1),"number of Newton iterations")
             testCase.verifyLessThanOrEqual(RelDiff(h{1},h{2}),testCase.ToleranceSolve,"h after the h solve")
+        end
+
+        function testHJacobianMassBalanceFeedback(testCase,Kernel,HJacobianOption)
+            % (3 Dec 2026) Taylor test of the h Jacobian (MassContinuityEquationAssembly.m, the -uv-h- system) with mass-balance geometry
+            % feedback (TestHJacobian.m), on its own and together with other h-dependent terms: second order with the exact nodal
+            % derivatives; with dabdh=0 the remainder drops to first order
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=testCase.Base ;
+            switch HJacobianOption
+                case "PenaltyAtIntegrationPoints"
+                    S.CtrlVar.ThicknessPenalty=true ;
+                    S.CtrlVar.ThicknessPenaltyNodal=false ;
+                case "PenaltyNodal"
+                    S.CtrlVar.ThicknessPenalty=true ;
+                    S.CtrlVar.ThicknessPenaltyNodal=true ;
+                case "LevelSetFeedback"
+                    S.CtrlVar.LevelSetMethod=true ;
+                    S.CtrlVar.LevelSetMethodAutomaticallyApplyMassBalanceFeedback=true ;
+                    S.F1.LSFMask=[] ;
+                    S.F0.LSFMask=[] ;
+            end
+            if Kernel
+                testCase.assertCompiledPathUsed(S.CtrlVar,S.MUA,"h")
+            end
+            Options.Print=false ;
+            Options.CtrlVar.MassBalanceGeometryFeedback=3 ;
+            Options.CtrlVar.dt=1 ;   % so that the term dt*theta*rho*da/dh is not negligible compared with rho
+            Options.CtrlVar.hMatrixAssembly=S.CtrlVar.hMatrixAssembly ;
+            Options.CtrlVar.hMatrixAssembly.CompiledKernel=Kernel ;
+            for WithDerivative=[true false]
+                writelines(["function [UserVar,as,ab,dasdh,dabdh]=DefineMassBalance(UserVar,CtrlVar,MUA,F)" ; NonlinearMassBalanceText(WithDerivative)],"DefineMassBalance.m") ;
+                clear DefineMassBalance
+                rehash ;
+                R=TestHJacobian(S.UserVar,S.CtrlVar,S.MUA,S.F0,S.F1,S.BCs,Options) ;
+                D=R.Directions(1) ;
+                What="h Jacobian, mass-balance feedback, "+HJacobianOption+", "+ternary(Kernel,"compiled","vectorised")+": " ;
+                if WithDerivative
+                    testCase.verifyGreaterThan(D.Order,1.8,What+sprintf("order %g (2 expected)",D.Order))
+                else
+                    testCase.verifyLessThan(D.Order,1.5,What+"with dabdh=0 the remainder should be first order (is the test sensitive?)")
+                end
+            end
         end
 
         function testHComplexInputIsError(testCase)
@@ -582,4 +667,13 @@ function lGL=NodalTestLength(S)
 % (2 Nov 2026) a smooth, spatially varying nodal transition length for the tests: lmin to lmin+20 m
 x=S.MUA.coordinates(:,1) ; y=S.MUA.coordinates(:,2) ; xn=(x-min(x))/(max(x)-min(x)) ; yn=(y-min(y))/(max(y)-min(y)) ;
 lGL=S.CtrlVar.GroundingLineTransition.lmin+20*(0.5+0.5*sin(2*pi*xn).*cos(2*pi*yn)) ;
+end
+
+function txt=NonlinearMassBalanceText(WithDerivative)
+% (3 Dec 2026) body of a DefineMassBalance.m with a non-linear mass balance a(h), so that da/dh varies within the elements.
+% With WithDerivative=false, dabdh is (wrongly) returned as zero, for the sensitivity check of the Jacobian test.
+txt=["as=0.3+0.2*sin(F.h/150) ; dasdh=0.2/150*cos(F.h/150) ;" ; "ab=-2e-6*F.h.^2 ; dabdh=-4e-6*F.h ;" ; "end"] ;
+if ~WithDerivative
+    txt(2)="ab=-2e-6*F.h.^2 ; dabdh=0*F.h ;" ;
+end
 end
