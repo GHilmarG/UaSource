@@ -122,19 +122,11 @@ if ~isfield(RunInfo,'Mapping') || isempty(RunInfo.Mapping)
     RunInfo.Mapping.nNotIdenticalNodesInside=NaN;
 end
 
-nRunInfo=numel(RunInfo.Forward.time) ; 
-if nRunInfo < CtrlVarInRestartFile.CurrentRunStepNumber
-    nRunInfo = CtrlVarInRestartFile.CurrentRunStepNumber+1000 ;
-    RunInfo.Forward.time=NaN(nRunInfo,1); 
-    RunInfo.Forward.dt=NaN(nRunInfo,1) ;
-    RunInfo.Forward.uvhIterations=NaN(nRunInfo,1) ;
-    RunInfo.Forward.uvhResidual=NaN(nRunInfo,1) ; 
-    RunInfo.Forward.uvhBackTrackSteps=NaN(nRunInfo,1) ;
-    RunInfo.Forward.uvhActiveSetIterations=NaN(nRunInfo,1) ;
-    RunInfo.Forward.uvhActiveSetCyclical=NaN(nRunInfo,1) ;
-    RunInfo.Forward.uvhActiveSetConstraints=NaN(nRunInfo,1) ;
-    
-end
+% (5 Dec 2026) Make sure the arrays of RunInfo with one element per run step can hold the steps of this restart run, and that they
+% all have the same length (missing values NaN). Previously, if Forward.time was shorter than the run-step number, eight of these
+% arrays were reset to NaN (losing their history), and the others were left as they were, so that they had different lengths and
+% were later extended by MATLAB with zeros. See UaRunInfo.StepArrayFields and ExtendAllocations.
+RunInfo=RunInfo.ExtendAllocations(CtrlVar,CtrlVarInRestartFile.CurrentRunStepNumber+1) ;
 
 
 if CtrlVar.ResetTime==1

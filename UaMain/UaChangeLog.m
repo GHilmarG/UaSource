@@ -4,6 +4,38 @@
 % 
 % *Change Log* _October 2026_
 %
+% * CLevelPrior.m removed, HessianVectorProduct.m (5 December 2026): the optional prior on the area mean of log10(C)
+% (CtrlVar.Inverse.Prior.logC.LevelSigma, see the entry of 25 November 2026) has been removed. Its terms in the cost function and
+% gradient (Regularisation.m) and the set-up of its Hessian blocks (AssembleHessianBlocks.m) had already been removed earlier, and
+% CLevelPrior.m was no longer called anywhere; what remained was CLevelPrior.m itself and the code adding the rank-one term to the
+% Hessian-vector product in HessianVectorProduct.m, which was never executed (Blocks.CLevelW was never set). The entry of 25
+% November 2026 is superseded by this one. Tests: TestInverseHessianEndToEnd and all 100 tests of TestUaCompiled pass.
+%
+% * UaRunInfo.m, GetInputsForForwardRestartRun.m, uvhRootFinding.m (5 December 2026): consistency of RunInfo, in particular when
+% restarting from older restart files.
+%   - The arrays with one element per run step (RunInfo.Forward: time, dt, uv*, uvh*, GLCourant*, uvhActiveSet*, hActiveSet*, h*,
+%     ThicknessConstraintsMassAdded/Removed) and per level-set solve (RunInfo.LevelSet: time, Iterations, Residual, BackTrackSteps,
+%     Phase) are now listed in one place, UaRunInfo.StepArrayFields. New such arrays should be added there.
+%   - New static methods UaRunInfo.ConsistentStepArrays (creates missing arrays, makes them column vectors and brings them to a
+%     common length, padding with NaN, or "" for LevelSet.Phase, without changing or shortening existing values),
+%     UaRunInfo.HaveCommonLength and UaRunInfo.AddMissingFields.
+%   - The constructor, ExtendAllocations and modifyIncomingSerializationContent use these. ExtendAllocations now extends all step
+%     arrays together, independently of CtrlVar.ForwardTimeIntegration, to a total length of max(2n,index). Previously only arrays on
+%     hand-written lists for some time-integration options were extended (ThicknessConstraintsMass* never, hActiveSet* not for
+%     -uvh-), the -h- and level-set arrays by appending (so that their lengths differed from that of Forward.time), and arrays that
+%     were not extended were then extended by MATLAB with zeros instead of NaN on assignment beyond their end.
+%   - modifyIncomingSerializationContent now also adds, generically, every field that the current constructor defines but a loaded
+%     (older) object lacks, with its default value (recursively in sub-structures), and then makes the step arrays consistent. A
+%     field added to the constructor in future is thereby also added to older objects without further code.
+%   - GetInputsForForwardRestartRun.m: instead of resetting eight of the step arrays to NaN (losing their history) if Forward.time
+%     was shorter than the run-step number, RunInfo.ExtendAllocations(CtrlVar,CurrentRunStepNumber+1) is called.
+%   - uvhRootFinding.m: the separate extension of the uvhActiveSet* arrays is replaced by ExtendAllocations.
+%   - New test class UaMain/Tests/TestUaRunInfo.m (9 tests: new object, ConsistentStepArrays, ExtendAllocations for -uvh-, -uv-h-,
+%     -h- and -uv-, restart at a large run-step number with a new UaRunInfo, an "older" object saved and loaded, restart files on
+%     this machine). All pass, as do the 100 tests of TestUaCompiled. A restart run from a restart file written by the previous code
+%     (5 km PIG-TWG, run step 1177) ran without problems; RunInfo was read with all 23 step arrays at a common length, the history was
+%     kept, and the restart file written has consistent step arrays.
+%
 % * uvh2NotConvergent.m, uvhRootFinding.m, UaRunInfo.m (5 December 2026): handling of negative thicknesses within the time-step
 % reduction (rescue branch 2 of uvh2NotConvergent.m), and the active set the time-step reduction starts again from.
 %   - If a solve within the time-step reduction is ended early because free nodes have non-positive thickness

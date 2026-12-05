@@ -22,10 +22,8 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
         % Constructor
         function obj = UaRunInfo()
 
-
             obj.File.fid = NaN ;
             obj.File.Name = NaN ;
-
 
             obj.Inverse.Iterations = 0;
             obj.Inverse.J = NaN ;
@@ -46,44 +44,16 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
             obj.Inverse.fmincon=struct;
             obj.Inverse.fminunc=struct;
 
-            N=2; % initial memory allocation
             obj.Forward.uvConverged=false;
-            obj.Forward.uvIterations=NaN(N,1);
-            obj.Forward.uvResidual=NaN(N,1);
-            obj.Forward.uvBackTrackSteps=NaN(N,1);
-
-            obj.Forward.uv2hIterations=NaN(N,1);
 
             obj.Forward.dtRestart=NaN;
 
-
-            N=2; % initial memory allocation
-            obj.Forward.time=NaN(N,1);
-            obj.Forward.dt=NaN(N,1);
             obj.Forward.uvhConverged=false;
-            obj.Forward.uvhIterations=NaN(N,1);
-            obj.Forward.uvhResidual=NaN(N,1);
-            obj.Forward.uvhBackTrackSteps=NaN(N,1);
             obj.Forward.uvhExitNegativeThickness=false;           % (5 Dec 2026) uvh solve ended early because free nodes have non-positive thickness
             obj.Forward.uvhExitNegativeThicknessInRescue=false;   % (5 Dec 2026) the same, within the time-step reduction of uvh2NotConvergent.m
-            obj.Forward.GLCourantMedian=NaN(N,1);   % (2 Nov 2026) grounding-line Courant number of each time step, see GroundingLineCourantNumber.m
-            obj.Forward.GLCourantP90=NaN(N,1);
-            obj.Forward.GLCourantMax=NaN(N,1);
-
-            obj.Forward.uvhActiveSetIterations=NaN(N,1);
-            obj.Forward.uvhActiveSetCyclical=NaN(N,1);
-            obj.Forward.uvhActiveSetConstraints=NaN(N,1);
-
-            obj.Forward.hActiveSetIterations=NaN(N,1);
-            obj.Forward.hActiveSetCyclical=NaN(N,1);
-            obj.Forward.hActiveSetConstraints=NaN(N,1);
 
             obj.Forward.hConverged=0;
-            obj.Forward.hIterations=NaN(N,1);
-            obj.Forward.hResidual=NaN(N,1);
-            obj.Forward.hBackTrackSteps=NaN(N,1);
             obj.Forward.hiCount=0;
-
 
             obj.Forward.ubvbRecalculatedOnNewMesh=false;
 
@@ -92,7 +62,6 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
             obj.Forward.AdaptiveTimeSteppingResetCounter=0;
             obj.Forward.AdaptiveTimeSteppingTimeStepModifiedForOutputs=0;
 
-
             obj.BackTrack.Converged=NaN;
             obj.BackTrack.iarm=0;
             obj.BackTrack.Infovector=NaN;
@@ -100,12 +69,6 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
             obj.BackTrack.nExtrapolationSteps=NaN;
 
             obj.LevelSet.iCount=0;
-            obj.LevelSet.time=NaN(N,1);
-            obj.LevelSet.Iterations=NaN(N,1);
-            obj.LevelSet.Residual=NaN(N,1);
-            obj.LevelSet.BackTrackSteps=NaN(N,1);
-            obj.LevelSet.Phase=strings(N,1);
-
 
             % (12 Nov 2026) Wall-clock and CPU times. WallTime.Total and CPU.Total are the times used by Ua, accumulated over a chain of
             % restart runs (excluding the time spent in DefineOutputs). They are updated by UpdateTotalTimes, which adds the time since the
@@ -145,6 +108,14 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
             obj.Mapping.nNotIdenticalNodesOutside=NaN;
             obj.Mapping.nNotIdenticalNodesInside=NaN;
 
+            % (5 Dec 2026) Arrays with one element per run step (Forward) or per level-set solve (LevelSet). They are all listed in
+            % UaRunInfo.StepArrayFields, and are kept at a common length (with NaN, or "" for LevelSet.Phase, where no value has been
+            % stored yet) by UaRunInfo.ConsistentStepArrays: here, in ExtendAllocations, and when a UaRunInfo is loaded
+            % (modifyIncomingSerializationContent), eg from an older restart file.
+            N=2 ;   % initial memory allocation
+            [FwdFields,LSFields,LSStringFields]=UaRunInfo.StepArrayFields() ;
+            obj.Forward=UaRunInfo.ConsistentStepArrays(obj.Forward,FwdFields,N) ;
+            obj.LevelSet=UaRunInfo.ConsistentStepArrays(obj.LevelSet,LSFields,N,LSStringFields) ;
 
         end
         % 
@@ -162,7 +133,6 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
         % 
         % 
         % end
-
 
         function obj=RestartTimers(obj)
             % (12 Nov 2026) Sets the wall-time and CPU tic values to the current time, without adding anything to the totals. Used at the
@@ -192,74 +162,109 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
             obj.CPU.Total.Format="dd:hh:mm:ss.SSS";
         end
 
-        function obj=ExtendAllocations(obj,CtrlVar,index)
+        function obj=ExtendAllocations(obj,~,index)
+            % Makes sure that the arrays with one element per run step (Forward) can hold at least index elements, and that they all
+            % have the same length. (5 Dec 2026) All arrays listed in UaRunInfo.StepArrayFields are extended together, independently
+            % of CtrlVar.ForwardTimeIntegration, always to a total length of max(2*n,index), where n is the current length. Missing
+            % arrays are created, and the extension is filled with NaN. Previously only the arrays on hand-written lists for some
+            % time-integration options were extended, and the -h- and level-set arrays were extended by appending (so that their
+            % lengths differed from that of Forward.time), and arrays not extended were later extended by MATLAB with zeros.
+            % The second input (CtrlVar) is no longer used, and is kept for compatibility.
 
-            nElements=numel(obj.Forward.time) ;
+            [FwdFields,LSFields,LSStringFields]=UaRunInfo.StepArrayFields() ;
+            n=numel(obj.Forward.time) ;
+            nNew=n ;
+            if index>n
+                nNew=max(2*n,index) ;
+            end
 
-            if index>nElements
-                nPadding=max(2*nElements,index) ;
-                Padding=nan(nPadding,1);
-            else
+            % quick return if nothing needs to be done
+            if nNew==n && UaRunInfo.HaveCommonLength(obj.Forward,FwdFields,n)
                 return
             end
 
-            if contains(CtrlVar.ForwardTimeIntegration,["-uvh-","-uv-"])
+            obj.Forward=UaRunInfo.ConsistentStepArrays(obj.Forward,FwdFields,nNew) ;
 
+            % The level-set arrays are indexed by LevelSet.iCount (one element per level-set solve), and have a common length of
+            % their own. They are extended whenever the Forward arrays are.
+            nLS=numel(obj.LevelSet.time) ;
+            obj.LevelSet=UaRunInfo.ConsistentStepArrays(obj.LevelSet,LSFields,max(nLS,nNew),LSStringFields) ;
 
-
-                obj.Forward.time=UaResize(obj.Forward.time,nPadding,FillValue=nan) ; 
-                obj.Forward.dt=UaResize(obj.Forward.dt,nPadding,FillValue=nan) ; 
-
-                obj.Forward.uvhIterations=UaResize(obj.Forward.uvhIterations,nPadding,FillValue=nan) ; 
-                obj.Forward.uvhResidual=UaResize(obj.Forward.uvhResidual,nPadding,FillValue=nan) ; 
-                obj.Forward.uvhBackTrackSteps=UaResize(obj.Forward.uvhBackTrackSteps,nPadding,FillValue=nan) ; 
-                for fGL=["GLCourantMedian","GLCourantP90","GLCourantMax"]   % (2 Nov 2026)
-                    if ~isfield(obj.Forward,fGL) ; obj.Forward.(fGL)=NaN(nElements,1) ; end
-                    obj.Forward.(fGL)=UaResize(obj.Forward.(fGL),nPadding,FillValue=nan) ;
-                end
-
-                obj.Forward.uvhActiveSetIterations=UaResize(obj.Forward.uvhActiveSetIterations,nPadding,FillValue=nan) ; 
-                obj.Forward.uvhActiveSetCyclical=UaResize(obj.Forward.uvhActiveSetCyclical,nPadding,FillValue=nan) ; 
-                obj.Forward.uvhActiveSetConstraints=UaResize(obj.Forward.uvhActiveSetConstraints,nPadding,FillValue=nan) ; 
-
-
-                obj.Forward.hActiveSetIterations=UaResize(obj.Forward.hActiveSetIterations,nPadding,FillValue=nan) ; 
-                obj.Forward.hActiveSetCyclical=UaResize(obj.Forward.hActiveSetCyclical,nPadding,FillValue=nan) ; 
-                obj.Forward.hActiveSetConstraints=UaResize(obj.Forward.hActiveSetConstraints,nPadding,FillValue=nan) ; 
-
-                obj.Forward.uvIterations=UaResize(obj.Forward.uvIterations,nPadding,FillValue=nan) ; 
-                obj.Forward.uvResidual=UaResize(obj.Forward.uvResidual,nPadding,FillValue=nan) ; 
-                obj.Forward.uvBackTrackSteps=UaResize(obj.Forward.uvBackTrackSteps,nPadding,FillValue=nan) ; 
-
-                obj.Forward.uv2hIterations=UaResize(obj.Forward.uv2hIterations,nPadding,FillValue=nan) ; 
-
-
-            end
-
-            if contains(CtrlVar.ForwardTimeIntegration,"-h-")
-
-                obj.Forward.hIterations=[obj.Forward.hIterations;Padding];
-                obj.Forward.hResidual=[obj.Forward.hResidual;Padding];
-                obj.Forward.hBackTrackSteps=[obj.Forward.hBackTrackSteps;Padding];
-
-
-            end
-
-            if CtrlVar.LevelSetMethod
-
-                Padding=NaN(nPadding,1);
-                obj.LevelSet.time=[obj.LevelSet.time;Padding];
-                obj.LevelSet.Iterations=[obj.LevelSet.Iterations;Padding];
-                obj.LevelSet.Residual=[obj.LevelSet.Residual;Padding];
-                obj.LevelSet.BackTrackSteps=[obj.LevelSet.BackTrackSteps;Padding];
-                obj.LevelSet.Phase=[obj.LevelSet.Phase;strings(nPadding,1)];
-
-
-            end
         end
     end
 
     methods (Static)
+        function [FwdFields,LSFields,LSStringFields]=StepArrayFields()
+            % (5 Dec 2026) The arrays of UaRunInfo that have one element per run step (FwdFields, in RunInfo.Forward) or one element
+            % per level-set solve (LSFields and LSStringFields, in RunInfo.LevelSet). All arrays of a group have the same length.
+            % When adding a new array that is indexed by the run-step number (CtrlVar.CurrentRunStepNumber), add it here: it is then
+            % created, extended and made consistent in older UaRunInfo objects automatically.
+            FwdFields=["time","dt","uvIterations","uvResidual","uvBackTrackSteps","uv2hIterations","uvhIterations","uvhResidual","uvhBackTrackSteps","GLCourantMedian","GLCourantP90","GLCourantMax","uvhActiveSetIterations","uvhActiveSetCyclical","uvhActiveSetConstraints","hActiveSetIterations","hActiveSetCyclical","hActiveSetConstraints","hIterations","hResidual","hBackTrackSteps","ThicknessConstraintsMassAdded","ThicknessConstraintsMassRemoved"] ;
+            LSFields=["time","Iterations","Residual","BackTrackSteps"] ;
+            LSStringFields="Phase" ;
+        end
+
+        function S=ConsistentStepArrays(S,Fields,n,StringFields)
+            % (5 Dec 2026) Makes the arrays S.(Fields) and S.(StringFields) consistent: missing arrays are created, all are made
+            % column vectors, and all are brought to the common length max(n, length of the longest of them), the added elements
+            % being NaN (or "" for the string arrays). Existing values are kept, nothing is shortened. S is a structure, eg
+            % RunInfo.Forward or RunInfo.LevelSet. Used in the constructor, in ExtendAllocations, and when loading older UaRunInfo
+            % objects (modifyIncomingSerializationContent).
+            if nargin<4
+                StringFields=strings(1,0) ;
+            end
+            if ~isstruct(S)
+                S=struct() ;
+            end
+            nMax=n ;
+            for f=[Fields StringFields]
+                if isfield(S,f)
+                    nMax=max(nMax,numel(S.(f))) ;
+                end
+            end
+            for f=Fields
+                if ~isfield(S,f) || ~isnumeric(S.(f))
+                    v=NaN(nMax,1) ;
+                else
+                    v=double(S.(f)(:)) ;
+                    v(end+1:nMax,1)=NaN ;
+                end
+                S.(f)=v ;
+            end
+            for f=StringFields
+                if ~isfield(S,f)
+                    v=strings(nMax,1) ;
+                else
+                    v=string(S.(f)(:)) ;
+                    v(end+1:nMax,1)="" ;
+                end
+                S.(f)=v ;
+            end
+        end
+
+        function tf=HaveCommonLength(S,Fields,n)
+            % (5 Dec 2026) true if all arrays S.(Fields) exist and have n elements
+            tf=true ;
+            for f=Fields
+                if ~isfield(S,f) || numel(S.(f))~=n
+                    tf=false ;
+                    return
+                end
+            end
+        end
+
+        function S=AddMissingFields(S,Default)
+            % (5 Dec 2026) Adds to the structure S every field of the structure Default that S lacks (with its value in Default),
+            % recursively for fields that are structures in both. Existing fields of S are not changed.
+            for f=string(fieldnames(Default))'
+                if ~isfield(S,f)
+                    S.(f)=Default.(f) ;
+                elseif isstruct(S.(f)) && isstruct(Default.(f)) && isscalar(S.(f)) && isscalar(Default.(f))
+                    S.(f)=UaRunInfo.AddMissingFields(S.(f),Default.(f)) ;
+                end
+            end
+        end
+
         % function obj = loadobj(s)
         % 
         %     obj=s;
@@ -469,6 +474,30 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
                 sObj.addNameValue("LevelSet",struct("iCount",0,"time",NaN(N,1),"Iterations",NaN(N,1),"Residual",NaN(N,1),"BackTrackSteps",NaN(N,1),"Phase",strings(N,1)))
            
             end
+
+            % (5 Dec 2026) Generic: add every field that the current constructor defines but the loaded object lacks, with its default
+            % value (recursively in sub-structures). A field added to the constructor in future is thereby also added to older objects
+            % (eg in restart files), without further code here. The special cases above remain for fields whose type has changed.
+            Default=UaRunInfo() ;
+            for p=["Inverse","Forward","BackTrack","CPU","WallTime","Message","MeshAdapt","File","Mapping","LevelSet"]
+                if ~sObj.hasNameValue(p)
+                    sObj.addNameValue(p,Default.(p)) ;
+                elseif isstruct(Default.(p))
+                    v=sObj.(p) ;
+                    if isstruct(v)
+                        sObj.updateValue(p,UaRunInfo.AddMissingFields(v,Default.(p))) ;
+                    end
+                end
+            end
+
+            % (5 Dec 2026) The arrays with one element per run step (Forward) or per level-set solve (LevelSet) are brought to a common
+            % length (see UaRunInfo.StepArrayFields and ConsistentStepArrays). In an older object some of them may be missing or have a
+            % different length. Missing values are NaN. (The arrays are further extended to the run-step number of a restart run in
+            % GetInputsForForwardRestartRun.m, using ExtendAllocations.)
+            [FwdFields,LSFields,LSStringFields]=UaRunInfo.StepArrayFields() ;
+            sObj.updateValue("Forward",UaRunInfo.ConsistentStepArrays(sObj.Forward,FwdFields,2)) ;
+            sObj.updateValue("LevelSet",UaRunInfo.ConsistentStepArrays(sObj.LevelSet,LSFields,2,LSStringFields)) ;
+
 
        
 
