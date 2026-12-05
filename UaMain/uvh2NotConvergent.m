@@ -41,6 +41,7 @@ end
 dtIn=F1.dt ;
 dtOut=dtIn ;
 CtrlVar.dt=F1.dt ;     % F1.dt is the master
+RunInfo.Forward.uvhExitNegativeThicknessInRescue=false ;   % (5 Dec 2026) see the time-step reduction (rescue branch 2) below
 
 %% (12 Nov 2026) Rescue branch 1: increase the transition length of the grounding-line mask
 [UserVar,RunInfo,F1,F0,l1,BCs1,Rescued]=TransitionLengthRescue(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l0,l1,BCs1) ;
@@ -98,6 +99,18 @@ else
 
         if RunInfo.Forward.uvhConverged
             fprintf("uvh2NotConvergent: uvh solve converged with dt=%g. \n",F1.dt)
+            break
+        end
+
+        % (5 Dec 2026) If the solve was ended early because free nodes have non-positive thickness, this is not a failure that a further
+        % reduction of the time step can resolve, but a request to update the active set (as in uvhRootFinding.m). Return to the
+        % active-set loop with the reduced time step, which then activates these nodes and solves again with this time step.
+        % Previously the time step was halved again, and if the thickness of these nodes did not depend on dt, down to the minimum time
+        % step.
+        if isfield(RunInfo.Forward,"uvhExitNegativeThickness") && RunInfo.Forward.uvhExitNegativeThickness
+            NegativeThicknessDiagnostics(CtrlVar,MUA,F0,F1,BCs1,BCsStartOfStep) ;
+            fprintf("uvh2NotConvergent: the uvh solve with dt=%g was ended because free nodes have non-positive thickness. Returning to the active-set loop with this time step. \n",F1.dt)
+            RunInfo.Forward.uvhExitNegativeThicknessInRescue=true ;
             break
         end
 
@@ -260,4 +273,42 @@ for Iint=1:MUA.nip
     fun=shape_fun(Iint,2,MUA.nod,MUA.points) ;
     Ele=Ele | abs(dnod*fun-CtrlVar.Hh0) < k*(lnod*fun) ;
 end
+end
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+function NegativeThicknessDiagnostics(CtrlVar,MUA,F0,F1,BCs1,BCsStartOfStep)
+% (5 Dec 2026) Diagnostic output when a solve in the time-step reduction ends because free nodes have non-positive thickness. Prints,
+% for up to 20 such nodes, the thickness at the start of the time step (F0.h) and of the last iterate (F1.h), whether the node is in
+% the current active set and in the active set at the start of the step, and the level set and the grounded fraction at the start
+% of the step. If F0.h itself is below ThickMin at free nodes, no reduction of the time step can make the solution feasible there.
+
+Neg=find(F1.h<=0) ;
+Free=true(MUA.Nnodes,1) ;
+if isempty(Neg)
+    return
+end
+Free(BCs1.hPosNode)=false ;
+nViolF0=nnz(Free & F0.h<CtrlVar.ThickMin) ;
+fprintf("uvh2NotConvergent diagnostic: t=%g dt=%g, %i nodes with h1<=0 (min %g). Free nodes with F0.h<ThickMin: %i (min F0.h at free nodes %g). \n",...
+    CtrlVar.time,F1.dt,numel(Neg),min(F1.h),nViolF0,min(F0.h(Free)))
+fprintf("   node        F0.h        F1.h   active  active(start)        LSF0     GF0 \n")
+for k=1:min(20,numel(Neg))
+    n=Neg(k) ;
+    LSF0=NaN ;
+    if ~isempty(F0.LSF)
+        LSF0=F0.LSF(n) ;
+    end
+    InStart=NaN ;
+    if ~isempty(BCsStartOfStep)
+        InStart=ismember(n,BCsStartOfStep.hPosNode) ;
+    end
+    GF0=NaN ;
+    if isstruct(F0.GF) && isfield(F0.GF,"node") && numel(F0.GF.node)>=n
+        GF0=F0.GF.node(n) ;
+    end
+    fprintf("   %-9i %10.4g  %10.4g  %6i  %13g  %10.4g  %6.3f \n",n,F0.h(n),F1.h(n),ismember(n,BCs1.hPosNode),InStart,LSF0,GF0)
+end
+
 end

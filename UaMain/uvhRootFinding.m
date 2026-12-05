@@ -89,6 +89,11 @@ if ~CtrlVar.ThicknessConstraints
 else   %  Thickness constraints used
 
     [UserVar,RunInfo,F1,l1,BCs1,~,Activated,Released]=ActiveSetInitialisation(UserVar,RunInfo,CtrlVar,MUA,F0,F1,l1,BCs1) ;
+    % (5 Dec 2026) The active set at the start of the time step is the initialised one, including the predictive activations and any
+    % other changes made by ActiveSetInitialisation. If the time step is reduced, uvh2NotConvergent.m resets the active set to this, and
+    % not to the active set before the initialisation (as previously: eg 26886 instead of 26890 constraints, so that predictive
+    % activations were lost).
+    BCs1AtStartOfStep=BCs1 ;
     RunInfo.Forward.ActiveSetDeferredReleases=[] ;   % (25 Oct 2026) deferred releases of the previous time step have now been used, see below
     % (14 Oct 2026) The explicit estimate of h1 is not clipped at ThickMin (see ExplicitEstimationForUaFields.m). The iterate is made feasible here. This is done after the active set has been initialised, as the
     % (unclipped) estimate may be used there to predict the active set (CtrlVar.ActiveSet.PredictiveActivation).
@@ -152,6 +157,12 @@ else   %  Thickness constraints used
                 % The time step has been reduced. Continue with the reduced time step, both in the remaining solves in this function
                 % and on return. F1.dt is the master and CtrlVar.dt only a copy.
                 F0.dt=F1.dt ;  CtrlVar.dt=F1.dt ;  dt=F1.dt ;
+                % (5 Dec 2026) The rescue returned with a reduced time step because free nodes had non-positive thickness (see uvh2NotConvergent.m):
+                % as for an early exit (see above), the active set is now updated (activations only), and the loop continues with the reduced time
+                % step.
+                if isfield(RunInfo.Forward,"uvhExitNegativeThicknessInRescue") && RunInfo.Forward.uvhExitNegativeThicknessInRescue
+                    EarlyExitPass=true ;
+                end
             end
 
         end

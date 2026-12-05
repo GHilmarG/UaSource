@@ -64,6 +64,8 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
             obj.Forward.uvhIterations=NaN(N,1);
             obj.Forward.uvhResidual=NaN(N,1);
             obj.Forward.uvhBackTrackSteps=NaN(N,1);
+            obj.Forward.uvhExitNegativeThickness=false;           % (5 Dec 2026) uvh solve ended early because free nodes have non-positive thickness
+            obj.Forward.uvhExitNegativeThicknessInRescue=false;   % (5 Dec 2026) the same, within the time-step reduction of uvh2NotConvergent.m
             obj.Forward.GLCourantMedian=NaN(N,1);   % (2 Nov 2026) grounding-line Courant number of each time step, see GroundingLineCourantNumber.m
             obj.Forward.GLCourantP90=NaN(N,1);
             obj.Forward.GLCourantMax=NaN(N,1);
@@ -358,6 +360,13 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
                 end
             end
 
+
+            % (5 Dec 2026) flags of uvhRootFinding.m and uvh2NotConvergent.m
+            for ff=["uvhExitNegativeThickness","uvhExitNegativeThicknessInRescue"]
+                if ~isfield(sObj.Forward,ff)
+                    sObj.Forward.(ff)=false;
+                end
+            end
 
             if ~isfield(sObj.Forward,'AdaptiveTimeSteppingResetCounter')
                 sObj.Forward.AdaptiveTimeSteppingResetCounter=0;

@@ -4,6 +4,29 @@
 % 
 % *Change Log* _October 2026_
 %
+% * uvh2NotConvergent.m, uvhRootFinding.m, UaRunInfo.m (5 December 2026): handling of negative thicknesses within the time-step
+% reduction (rescue branch 2 of uvh2NotConvergent.m), and the active set the time-step reduction starts again from.
+%   - If a solve within the time-step reduction is ended early because free nodes have non-positive thickness
+%     (RunInfo.Forward.uvhExitNegativeThickness), this is no longer treated as a failure (which led to a further halving), but
+%     uvh2NotConvergent.m returns to the active-set loop of uvhRootFinding.m with the reduced time step, and sets
+%     RunInfo.Forward.uvhExitNegativeThicknessInRescue=true. uvhRootFinding.m then updates the active set (activations only, as for an
+%     early exit) and continues with the reduced time step. Previously, if the thickness of these nodes did not depend on dt, the
+%     time step was halved down to the minimum time step (PIG-TWG 2.5 km run, t=2041.33: dt from 0.67 to 1e-6 in 19 halvings, after
+%     which the adaptive time stepping needed about 165 steps to recover).
+%   - Diagnostic output in that case (local function NegativeThicknessDiagnostics): for up to 20 nodes with non-positive thickness,
+%     F0.h and F1.h, whether the node is in the current active set and in the active set at the start of the step, and the level set
+%     and grounded fraction at the start of the step, together with the number of free nodes with F0.h<ThickMin.
+%   - uvhRootFinding.m: the active set at the start of the time step (to which the time-step reduction resets the active set) is now
+%     taken after ActiveSetInitialisation, ie including the predictive activations. Previously it was taken before the
+%     initialisation, so that a time-step reduction discarded the predictive activations.
+%   - UaRunInfo.m: RunInfo.Forward.uvhExitNegativeThickness and RunInfo.Forward.uvhExitNegativeThicknessInRescue are initialised
+%     (false) in the constructor and added to older UaRunInfo objects when they are loaded (modifyIncomingSerializationContent), so
+%     that restart files written earlier can be used (tested with a restart file from 4 Dec 2026).
+%   Tests: all 100 tests of TestUaCompiled pass; on the synthetic uvh state with a free node at F0.h=-0.5 (ThickMin=1), the new
+%   version returns to the active-set loop after each halving and converges with 4 halvings (previously 7, and without active-set
+%   updates in between). Open point: on each halving the active set is still reset to the start of the step, so that constraints
+%   found in earlier active-set iterations of the same step are found again.
+%
 % * ReduceMUA.m (new, UaUtilities, 4 December 2026): sets the large fields of MUA that can be recalculated to empty, for saving MUA in
 % results files: the assembly patterns (uv, uvh, h), M, dM, MC, Mp, Dxx, Dyy, Deriv, DetJ, workers and workersKey. All other fields
 % are kept, including coordinates, connectivity, Boundary and MeshKey. For the 5 km PIG-TWG mesh (83,632 nodes) MUA goes from 242 MB
