@@ -69,3 +69,40 @@ With `CompiledKernel=false` the results are bit-identical to the vectorised asse
 * Greenland example, nx200, full run (0.1 yr), compiled uvh assembly with spmd for the uv assembly: 133 s, against 189 s with spmd (4 threads) for both and 326 s serial vectorised; same time steps, Newton iterations and solution to rounding errors.
 
 Test files are in `UaExamples/Thule/PerfAnalysis`.
+
+
+## Kernels of the Hessian blocks of the inverse problem (5 Dec 2026)
+
+Compiled kernels for the eight assembly functions of the blocks of the Hessian of the inverse problem (used by the Hessian-vector-based
+inversion, `AssembleHessianBlocks.m`):
+
+| Vectorised function | Kernel | Needed for |
+|---|---|---|
+| `Jqq.m` (dh/dt part, nodal-integral method) | `JqqKernel.m` | Gauss-Newton and full Hessian |
+| `dFuvdA.m` | `dFuvdAKernel.m` | Gauss-Newton and full Hessian |
+| `dFuvdC.m` | `dFuvdCKernel.m` | Gauss-Newton and full Hessian |
+| `Fqq.m` | `FqqKernel.m` | full Hessian |
+| `FAA.m` (in `Fpp.m`) | `FAAKernel.m` | full Hessian |
+| `FCC.m` (in `Fpp.m`) | `FCCKernel.m` | full Hessian |
+| `FAuv.m` | `FAuvKernel.m` | full Hessian |
+| `FCuv.m` | `FCuvKernel.m` | full Hessian |
+
+Use: `CtrlVar.InverseMatrixAssembly.CompiledKernel=true;` (default `false`). Each vectorised function then calls
+`InverseKernelCompiled.m`, which checks with `CompiledAssemblyCheck.m` whether the compiled kernel can be used (MEX file present and up
+to date, element type with at most 10 nodes and 37 integration points, supported options; the reason is printed once per session if not),
+calls the MEX file, and returns the element matrices. If the kernel can not be used, or fails, the vectorised code is used (after a
+failure for the rest of the session).
+
+Unlike the forward kernels, the inverse kernels only compute the element matrices (in parallel over elements); these are then assembled
+in MATLAB with the precomputed assembly patterns, by `AssembleNodalBlock.m` and `AssembleUVBlocks.m` (UaMain), exactly as in the
+vectorised functions. Each kernel is one file, which is also the entry point for code generation; there is no residual-only version.
+The MEX files are `<Name>Kernel_mex` (any element type within the compiled range) and `<Name>Kernel_n3i6_mex` (linear elements with six
+integration points, fixed sizes). They are built by `BuildUaCompiled` (all variants by default; or eg `BuildUaCompiled(["Fqq","Fqq_n3i6"])`),
+and their build information is recorded and checked as for the forward kernels (`UaCompiledBuildInfo.m`).
+
+Tests (`Tests/TestUaCompiled.m`, `testInverseKernels`): each kernel against the vectorised function, for linear, quadratic and cubic
+elements, on the synthetic state with adjoint variables and data covariances added. On a 5 km PIG-TWG state the compiled kernels agree
+with the vectorised functions to relative differences between 1e-16 and 3e-12, and the eight assemblies together take 2.2 s instead of
+7.2 s per Hessian set-up.
+
+As the vectorised functions, `Fqq.m`, `FCC.m` and `FCuv.m` (and so their kernels) are written for the Weertman sliding law.

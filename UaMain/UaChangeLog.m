@@ -4,6 +4,59 @@
 % 
 % *Change Log* _October 2026_
 %
+% * Compiled kernels for the blocks of the Hessian of the inverse problem (5 December 2026, "stage B"): JqqKernel.m, dFuvdAKernel.m,
+% dFuvdCKernel.m, FqqKernel.m, FAAKernel.m, FCCKernel.m, FAuvKernel.m, FCuvKernel.m (UaCompiled), each the element loop of the
+% corresponding vectorised function (Jqq.m: the dh/dt part with the nodal-integral method) written for one element, parallel over
+% elements (OpenMP). Switched on with CtrlVar.InverseMatrixAssembly.CompiledKernel=true (new, default false; Ua2D_DefaultParameters.m).
+%   - New InverseKernelCompiled.m (UaCompiled): checks (CompiledAssemblyCheck.m), calls the MEX file, and returns the element matrices,
+%     which the vectorised functions then assemble as before (AssembleNodalBlock.m, AssembleUVBlocks.m). If the kernel can not be used
+%     or fails, the vectorised code is used.
+%   - CompiledAssemblyCheck.m, UaCompiledBuildInfo.m: the eight inverse kernels as new assembly types (one MEX file per variant, no
+%     residual-only version, no pattern needed). BuildUaCompiled.m: new variants Jqq, dFuvdA, dFuvdC, Fqq, FAA, FCC, FAuv, FCuv and each
+%     with _n3i6, built by default, so that BuildUaCompiled builds all kernels.
+%   - Jqq.m, dFuvdA.m, dFuvdC.m, Fqq.m, FAA.m, FCC.m, FAuv.m, FCuv.m: call the compiled kernel first if switched on; the vectorised code
+%     is unchanged.
+%   - TestUaCompiled.m: new testInverseKernels (each kernel against the vectorised function, linear, quadratic and cubic elements; 24
+%     tests), and the inverse MEX files in the MEX-file and build-information checks. All 124 tests pass. README.md: new section.
+%   On a 5 km PIG-TWG state the compiled kernels agree with the vectorised functions to relative differences between 1e-16 and 3e-12;
+%   the eight assemblies take 2.2 s instead of 7.2 s per Hessian set-up (speed-ups 1.3 to 7.6; FAA and FCC there without the passed
+%   gradient, so including dIdAq and dIdCq).
+%
+% * Assembly of the Hessian blocks of the inverse problem (5 December 2026), faster without compiled code ("stage A"):
+%   - New AssembleNodalBlock.m and AssembleUVBlocks.m (UaMain): assemble an Nnodes x Nnodes block, or the 2*Nnodes x 2*Nnodes matrix
+%     [Kuu Kuv ; Kvu Kvv], from element contributions using the precomputed assembly patterns (the .Nodal field of the patterns, and
+%     MUA.uvAssemblyPattern; see AssemblyPatternCache.m): one accumarray and a sparse call on sorted, unique indices instead of
+%     sparse(I,J,V) on nod^2*Nele triplets. If no matching pattern exists, sparse() is used as before. Used in Fqq.m, Jqq.m, dFuvdA.m,
+%     dFuvdC.m, FAA.m, FCC.m, FAuv.m and FCuv.m. In Fqq.m the symmetrisation (K+K')/2 is now done in the value array. Results
+%     identical up to the order of summation (relative differences at most 3e-16 for a 5 km mesh); time of these eight assemblies
+%     per Hessian set-up 6.3 s instead of 8.2 s (5 km mesh).
+%   - FAA.m and FCC.m: new optional 8th input b_A / b_C (the A and C parts of the misfit gradient dIdp), passed on from JGHouts.dIdp
+%     by HessianVectorProductSetup.m, AssembleHessianBlocks.m (new optional 13th input dIdp) and Fpp.m (new optional 8th and 9th
+%     inputs bA, bC), instead of calculating them again with dIdAq.m and dIdCq.m (identical: relative difference 0). Not passed if
+%     JGH.m works in transformed variables (box transform, Cholesky mapping). Without these inputs the functions behave as before.
+%   Tests: the Hessian-vector product agrees with the previous version to a relative difference of 1e-14 (5 km PIG-TWG state);
+%   TestInverseHessianEndToEnd (5 of 5 cases) passes.
+%
+% * Speed of the Hessian-vector-based inversion (5 December 2026), after profiling a 5 km re-inversion with the full Hessian:
+%   - HessianVectorProduct.m: brackets in -(Blocks.Fp'*Y) and -(Blocks.Fp*V). Because of the operator precedence, -Blocks.Fp'*Y was
+%     evaluated as (-(Fp'))*Y, forming -Fp' explicitly at every call (88 ms per call for a 5 km mesh), and likewise -Blocks.Fp*V. A
+%     Hessian-vector product now takes 0.09 s instead of 0.19 s (5 km mesh), with the same result (relative difference 8e-13).
+%   - UaOptimisationHessianVectorBased.m: with CtrlVar.LinearSolver.Type="PARDISO", the solves with G (preconditioner of the inner CG
+%     iteration, gradient norms) use a PARDISO factorisation of G ("spd") instead of the MATLAB decomposition (CHOLMOD): 23 ms instead
+%     of 56 ms per solve (5 km mesh).
+%   - UaPardisoSolve.m: the backward error is checked for the first solve with each factorisation only (new setting
+%     CtrlVar.LinearSolver.PARDISO.CheckAllSolves, default false; true restores the check for every solve): 30 ms instead of 35 ms per
+%     solve with the factorised K of the Hessian-vector products.
+%   - Misfit.m: the data-weighted mass matrices Muw and Mvw are assembled once and reused while the mesh (MeshKey) and the data errors
+%     are unchanged (previously at every evaluation). New optional 10th input dhdtIsCurrent: if true (as passed by JGH.m, which
+%     calculates F.dhdt for the same forward solution just before), dh/dt is not calculated again. The repeated forward (uv) solve
+%     before the adjoint solve is kept: skipping it made the solution less accurate, and the finite-difference checks of
+%     TestInverseHessianEndToEnd.m failed in 4 of 5 cases.
+%   Results (5 km re-inversion, full Hessian, 15 outer iterations, same iterations as before): optimiser 392 s instead of 546 s (-28%),
+%   cost function and gradient (JGH) 110 s instead of 153 s, CG iteration 142 s instead of 256 s; the Hessian set-up
+%   (AssembleHessianBlocks.m, 145 s) is now the largest part. J and gradient unchanged to round-off. TestInverseHessianEndToEnd (5 of 5
+%   cases), TestUaCompiled (100 tests) and TestUaRunInfo (9 tests) pass.
+%
 % * CLevelPrior.m removed, HessianVectorProduct.m (5 December 2026): the optional prior on the area mean of log10(C)
 % (CtrlVar.Inverse.Prior.logC.LevelSigma, see the entry of 25 November 2026) has been removed. Its terms in the cost function and
 % gradient (Regularisation.m) and the set-up of its Hessian blocks (AssembleHessianBlocks.m) had already been removed earlier, and

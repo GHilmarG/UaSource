@@ -4,9 +4,17 @@
 
 
 
-function [I,dIdp,Psi_x,Psi_y,F,dFduv,MisfitInfo]=Misfit(CtrlVar,MUA,BCs,F,l,Priors,Meas,BCsAdjoint,dFduv)
+function [I,dIdp,Psi_x,Psi_y,F,dFduv,MisfitInfo]=Misfit(CtrlVar,MUA,BCs,F,l,Priors,Meas,BCsAdjoint,dFduv,dhdtIsCurrent)
 
-narginchk(9,9)
+persistent MuwCache MvwCache MeshKeyCache wuCache wvCache   % (5 Dec 2026) weighted mass matrices, see below
+
+% (5 Dec 2026) F.dhdt is taken as it is if the caller states that it is current (dhdtIsCurrent=true, as in JGH.m, which calculates it
+% for the same forward solution just before), and is otherwise calculated here as before (previously it was always calculated twice
+% per evaluation). The forward problem is still solved again below before the adjoint solve: skipping that repeated solve was tested
+% and made the solution less accurate, so that the finite-difference checks of TestInverseHessianEndToEnd.m failed in 4 of 5 cases.
+dhdtCurrent=nargin>=10 && ~isempty(dhdtIsCurrent) && dhdtIsCurrent ;
+
+narginchk(9,10)   % (5 Dec 2026) optional 10th input dhdtIsCurrent
 nargoutchk(6,7)
 
 
@@ -73,7 +81,7 @@ Psi_x=[]; Psi_y=[];
 [is_uv_meas,is_dhdt_meas]=is_uv_dhdt_Meas(CtrlVar);
 [isA,isB,isC] = isABC(CtrlVar) ;
 
-if is_dhdt_meas
+if is_dhdt_meas && ~dhdtCurrent
     [~,F.dhdt]=dhdtExplicit([],CtrlVar,MUA,F,BCs);
 end
 
@@ -129,8 +137,19 @@ elseif is_uv_meas
     %
     wu=1./full(diag(Meas.usCov));
     wv=1./full(diag(Meas.vsCov));
-    [~,Muw]=GeneralizedMassAndStiffnessAssembly([],CtrlVar,MUA,wu,0,0,0);
-    [~,Mvw]=GeneralizedMassAndStiffnessAssembly([],CtrlVar,MUA,wv,0,0,0);
+    % (5 Dec 2026) Muw and Mvw depend only on the mesh and the data errors, which do not change during an inversion. They are
+    % therefore assembled once and reused while MUA (MeshKey, or the number of nodes and elements) and the weights are unchanged.
+    % Previously they were assembled at every evaluation of the cost function (about 5% of the time of an inversion).
+    MeshKeyNow=MisfitMeshKey(MUA) ;
+    if isempty(MuwCache) || ~isequal(MeshKeyNow,MeshKeyCache) || ~isequal(wu,wuCache) || ~isequal(wv,wvCache)
+        [~,MuwCache]=GeneralizedMassAndStiffnessAssembly([],CtrlVar,MUA,wu,0,0,0);
+        [~,MvwCache]=GeneralizedMassAndStiffnessAssembly([],CtrlVar,MUA,wv,0,0,0);
+        MeshKeyCache=MeshKeyNow ;
+        wuCache=wu ;
+        wvCache=wv ;
+    end
+    Muw=MuwCache ;
+    Mvw=MvwCache ;
 
     usres=F.ub-Meas.us;
     vsres=F.vb-Meas.vs;
@@ -317,3 +336,13 @@ end
 end
 
 
+
+
+function Key=MisfitMeshKey(MUA)
+% (5 Dec 2026) identifies the mesh for the cache of the weighted mass matrices
+if isfield(MUA,"MeshKey") && ~isempty(MUA.MeshKey)
+    Key=MUA.MeshKey ;
+else
+    Key=[MUA.Nnodes MUA.Nele] ;
+end
+end

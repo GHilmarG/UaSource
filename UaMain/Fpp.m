@@ -1,6 +1,6 @@
 
 
-function KFpp=Fpp(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y)
+function KFpp=Fpp(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y,bA,bC)
 
 %% Builds the Hessian term
 %
@@ -41,7 +41,13 @@ function KFpp=Fpp(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y)
 %
 %%
 
-narginchk(7,7)
+narginchk(7,9)   % (5 Dec 2026) optional: bA and bC, passed on to FAA.m and FCC.m
+if nargin<8
+    bA=[] ;
+end
+if nargin<9
+    bC=[] ;
+end
 nargoutchk(1,1)
 
 [isA,isB,isC]=isABC(CtrlVar);
@@ -66,7 +72,7 @@ K=repmat({sparse(nNodes,nNodes)},3,3) ;   % all blocks default to zero
 % diagonal blocks
 
 if isA
-    K{1,1}=FAA(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y) ;
+    K{1,1}=FAA(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y,bA) ;
 end
 
 if isB
@@ -74,7 +80,7 @@ if isB
 end
 
 if isC
-    K{3,3}=FCC(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y) ;
+    K{3,3}=FCC(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y,bC) ;
 end
 
 % off-diagonal blocks

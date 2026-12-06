@@ -48,6 +48,9 @@ classdef TestUaCompiled < matlab.unittest.TestCase
 %     assemblies: Taylor test with TestHJacobian.m, the same non-linear mass balance and dt=1 as for uvh, on its own and together
 %     with the thickness penalty (at integration points and nodal) and the level-set mass-balance feedback. The remainder must
 %     decrease with second order; with dabdh=0 (derivative missing) it must drop to first order.
+%   - (5 Dec 2026) the compiled kernels of the blocks of the Hessian of the inverse problem (Jqq, dFuvdA, dFuvdC, Fqq, FAA, FCC, FAuv,
+%     FCuv; InverseKernelCompiled.m): the same blocks as the vectorised functions, for linear (the _n3i6 variant), quadratic and
+%     cubic elements, with adjoint variables and data covariances added to the synthetic state, and the Weertman sliding law.
     %
     % All: that the MEX files are up to date (UaCompiledBuildInfo.m), testBuildInformation.
     %
@@ -81,6 +84,7 @@ classdef TestUaCompiled < matlab.unittest.TestCase
         QuadratureDegree = struct("degree1",1,"degree2",2,"degree4",4,"degree8",8,"degree12",12)
         Kernel = struct("vectorised",false,"compiled",true)
         HJacobianOption = {"MassBalanceFeedback","PenaltyAtIntegrationPoints","PenaltyNodal","LevelSetFeedback"}
+        InverseKernel = {"Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"}   % (5 Dec 2026) kernels of the Hessian blocks of the inverse problem
     end
 
     properties
@@ -90,7 +94,7 @@ classdef TestUaCompiled < matlab.unittest.TestCase
     methods (TestClassSetup)
 
         function setupStateAndCheckMexFiles(testCase)
-            for m=[testCase.MexFiles("uvh"),testCase.MexFiles("uv"),testCase.MexFiles("h"),"SparseFromCSC"]
+            for m=[testCase.MexFiles("uvh"),testCase.MexFiles("uv"),testCase.MexFiles("h"),"SparseFromCSC",testCase.InverseMexFiles()]
                 testCase.assertEqual(exist(m,"file"),3, ...
                     "The MEX file "+m+" was not found. Build the MEX files with BuildUaCompiled.m (see README.md in UaCompiled).")
             end
@@ -103,7 +107,7 @@ classdef TestUaCompiled < matlab.unittest.TestCase
     methods (Test)
 
         function testBuildInformation(testCase)
-            [ok,Reason,Note]=UaCompiledBuildInfo("check",[testCase.MexFiles("uvh"),testCase.MexFiles("uv"),testCase.MexFiles("h"),"SparseFromCSC"]) ;
+            [ok,Reason,Note]=UaCompiledBuildInfo("check",[testCase.MexFiles("uvh"),testCase.MexFiles("uv"),testCase.MexFiles("h"),"SparseFromCSC",testCase.InverseMexFiles()]) ;
             testCase.verifyTrue(ok,"MEX files not up to date: "+Reason)
             testCase.verifyEqual(Note,"","No build information: "+Note)
         end
@@ -491,6 +495,23 @@ classdef TestUaCompiled < matlab.unittest.TestCase
             testCase.verifyError(@() CallHAssembly(S.UserVar,S.RunInfo,C,S.MUA,S.F0,F1,S.BCs),"hMatrixAssemblyCompiled:ComplexInput")
         end
 
+        function testInverseKernels(testCase,InverseKernel,TriNodes)
+            % (5 Dec 2026) the compiled kernel of a Hessian block of the inverse problem gives the same block as the vectorised function
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=SyntheticUvhState(TriNodes,20,[]) ;
+            [C,F,Psi_x,Psi_y,Meas]=InverseTestInputs(S) ;
+            C.InverseMatrixAssembly.CompiledKernel=true ;
+            [txt,ok]=evalc("CompiledAssemblyCheck(C,S.MUA,InverseKernel)") ;
+            testCase.assertTrue(ok,"the compiled "+InverseKernel+" kernel is not used, so the comparison would test nothing. "+strtrim(string(txt)))
+            Kc=InverseTestCall(InverseKernel,C,S.MUA,F,S.BCs,Psi_x,Psi_y,Meas) ;
+            C.InverseMatrixAssembly.CompiledKernel=false ;
+            Kv=InverseTestCall(InverseKernel,C,S.MUA,F,S.BCs,Psi_x,Psi_y,Meas) ;
+            for b=1:numel(Kv)
+                testCase.verifyNotEmpty(Kv{b},InverseKernel+": empty block")
+                testCase.verifyLessThan(RelDiff(Kv{b},Kc{b}),testCase.Tolerance,InverseKernel+sprintf(" (TriNodes=%i, output %i): compiled and vectorised differ",TriNodes,b))
+            end
+        end
+
     end
 
     methods (Access=private)
@@ -577,6 +598,12 @@ classdef TestUaCompiled < matlab.unittest.TestCase
         function m=MexFiles(Assembly)
             K=Assembly+"Kernel" ;
             m=[K+"Full_mex",K+"Ronly_mex",K+"Full_n3i6_mex",K+"Ronly_n3i6_mex"] ;
+        end
+
+        function m=InverseMexFiles()
+            % (5 Dec 2026) the MEX files of the inverse kernels (both variants)
+            K=["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"]+"Kernel" ;
+            m=[K+"_mex",K+"_n3i6_mex"] ;
         end
 
     end
@@ -675,5 +702,41 @@ function txt=NonlinearMassBalanceText(WithDerivative)
 txt=["as=0.3+0.2*sin(F.h/150) ; dasdh=0.2/150*cos(F.h/150) ;" ; "ab=-2e-6*F.h.^2 ; dabdh=-4e-6*F.h ;" ; "end"] ;
 if ~WithDerivative
     txt(2)="ab=-2e-6*F.h.^2 ; dabdh=0*F.h ;" ;
+end
+end
+
+
+function [C,F,Psi_x,Psi_y,Meas]=InverseTestInputs(S)
+% (5 Dec 2026) inputs for the inverse kernels on the synthetic state: smooth, nonzero adjoint variables, data covariances (spatially
+% varying, so that the weights differ between nodes), inversion for log10(A) and log10(C), Weertman sliding, dh/dt data
+C=S.CtrlVar ; F=S.F1 ; n=S.MUA.Nnodes ; x=F.x ; y=F.y ; xi=(x-min(x))/(max(x)-min(x)) ; eta=(y-min(y))/(max(y)-min(y)) ;
+C.SlidingLaw="Weertman" ;
+C.Inverse.InvertFor="-logAGlen-logC-" ;
+C.Inverse.Measurements="-uv-dhdt-" ;
+C.Inverse.TestDirectAdjoint.isTrue=false ;
+Psi_x=1e-3*(1+sin(3*pi*xi).*cos(2*pi*eta)) ;
+Psi_y=1e-3*(0.5+cos(2*pi*xi).*sin(pi*eta)) ;
+Meas=struct() ;
+Meas.us=F.ub ; Meas.vs=F.vb ; Meas.usCov=spdiags((10+5*xi).^2,0,n,n) ; Meas.vsCov=Meas.usCov ;
+Meas.dhdt=zeros(n,1) ; Meas.dhdtCov=spdiags((0.5+eta).^2,0,n,n) ;
+end
+
+function K=InverseTestCall(Name,C,MUA,F,BCs,Psi_x,Psi_y,Meas)
+% (5 Dec 2026) calls the vectorised function Name (which uses the compiled kernel if C.InverseMatrixAssembly.CompiledKernel=true); all
+% outputs in a cell array
+switch Name
+    case "Jqq"
+        K={Jqq(C,MUA,F,BCs,Meas)} ;
+    case "dFuvdA"
+        K={dFuvdA(C,MUA,F)} ;
+    case "dFuvdC"
+        K={dFuvdC(C,MUA,F)} ;
+    case {"FAuv","FCuv"}
+        f=str2func(Name) ;
+        [K1,K2]=f(C,MUA,F,BCs,BCs,Psi_x,Psi_y) ;
+        K={K1,K2} ;
+    otherwise
+        f=str2func(Name) ;
+        K={f(C,MUA,F,BCs,BCs,Psi_x,Psi_y)} ;
 end
 end

@@ -128,106 +128,85 @@ if contains(CtrlVar.Inverse.Measurements,'-dhdt-','IgnoreCase',true)
 
     else
 
-        hnod=reshape(F.h(MUA.connectivity,1),Nele,nod);
-        rhonod=reshape(F.rho(MUA.connectivity,1),Nele,nod);
-
-        Juu=zeros(Nele,nod,nod);
-        Juv=zeros(Nele,nod,nod);
-        Jvv=zeros(Nele,nod,nod);
-
-        % data weights w=1/dhdtErr^2 at the nodes, interpolated to the integration points (as in EvaluateJhdotAndDerivatives.m)
-        dhdtW=1./full(diag(Meas.dhdtCov));
-        dhdtWnod=reshape(dhdtW(MUA.connectivity,1),Nele,nod);
-
-        for Iint=1:MUA.nip
-
-            fun=shape_fun(Iint,ndim,nod,MUA.points) ;
-            detJ=MUA.DetJ(:,Iint);
-            Deriv=MUA.Deriv(:,:,:,Iint);
-
-            Dx=reshape(Deriv(:,1,:),Nele,nod);
-            Dy=reshape(Deriv(:,2,:),Nele,nod);
-
-            hint=hnod*fun;
-            rhoint=rhonod*fun;
-            dhdtWint=dhdtWnod*fun;
-
-            dhdx=sum(Dx.*hnod,2);
-            dhdy=sum(Dy.*hnod,2);
-
-            drhodx=sum(Dx.*rhonod,2);
-            drhody=sum(Dy.*rhonod,2);
-
-            kx=dhdx+hint.*drhodx./rhoint;
-            ky=dhdy+hint.*drhody./rhoint;
-
-            detJw=detJ*MUA.weights(Iint);
-
-            % quadrature weight folded in here, once
-            W=detJw.*dhdtWint./Area;
-
-            % variation of the residual with respect to the nodal velocities,
-            % Nele x nod
-            Gx=kx.*fun.'+hint.*Dx;
-            Gy=ky.*fun.'+hint.*Dy;
-
-            for Inod=1:nod
-
-                WGx=W.*Gx(:,Inod);
-                WGy=W.*Gy(:,Inod);
-
-                Juu(:,:,Inod)=Juu(:,:,Inod) + WGx.*Gx;
-                Jvv(:,:,Inod)=Jvv(:,:,Inod) + WGy.*Gy;
-                Juv(:,:,Inod)=Juv(:,:,Inod) + WGx.*Gy;
-
-            end
-
-        end
-
-        %
-        %
-        % KJqq= [ Juu Juv ]
-        %       [ Jvu Jvv ]
-        %
-        % with J_vu(i,k) = J_uv(k,i), and the storage convention J**(:,Knod,Inod).
-        %
-        %
-
-        nnz4=4*nod*nod*Nele;
-        Iind=zeros(nnz4,1,'uint32');
-        Jind=zeros(nnz4,1,'uint32');
-        Xval=zeros(nnz4,1);
-
-        istak=0;
-        Nnodes=MUA.Nnodes;
-
-        for Inod=1:nod
-            for Knod=1:nod
-
-                Iind(istak+1:istak+Nele)=MUA.connectivity(:,Inod);
-                Jind(istak+1:istak+Nele)=MUA.connectivity(:,Knod);
-                Xval(istak+1:istak+Nele)=Juu(:,Knod,Inod);
-                istak=istak+Nele;
-
-                Iind(istak+1:istak+Nele)=MUA.connectivity(:,Inod)+Nnodes;
-                Jind(istak+1:istak+Nele)=MUA.connectivity(:,Knod)+Nnodes;
-                Xval(istak+1:istak+Nele)=Jvv(:,Knod,Inod);
-                istak=istak+Nele;
-
-                Iind(istak+1:istak+Nele)=MUA.connectivity(:,Inod);
-                Jind(istak+1:istak+Nele)=MUA.connectivity(:,Knod)+Nnodes;
-                Xval(istak+1:istak+Nele)=Juv(:,Knod,Inod);
-                istak=istak+Nele;
-
-                Iind(istak+1:istak+Nele)=MUA.connectivity(:,Inod)+Nnodes;
-                Jind(istak+1:istak+Nele)=MUA.connectivity(:,Knod);
-                Xval(istak+1:istak+Nele)=Juv(:,Inod,Knod);   % J_vu(i,k) = J_uv(k,i)
-                istak=istak+Nele;
-
+        % (5 Dec 2026) compiled kernel, if CtrlVar.InverseMatrixAssembly.CompiledKernel=true (see UaCompiled/InverseKernelCompiled.m)
+        UsedCompiled=false ;
+        if exist("InverseKernelCompiled","file")==2
+            [ok,X]=InverseKernelCompiled("Jqq",CtrlVar,MUA,{F.h,F.rho,1./full(diag(Meas.dhdtCov)),Area}) ;
+            if ok
+                d2Jduvduv=AssembleUVBlocks(MUA,X{1},X{2},X{3},permute(X{3},[1 3 2]),false)+d2Jduvduv ;   % J_vu(i,k) = J_uv(k,i)
+                UsedCompiled=true ;
             end
         end
-
-        d2Jduvduv=sparse(Iind,Jind,Xval,2*Nnodes,2*Nnodes)+d2Jduvduv ; %% adding all up.
+        if ~UsedCompiled
+            hnod=reshape(F.h(MUA.connectivity,1),Nele,nod);
+            rhonod=reshape(F.rho(MUA.connectivity,1),Nele,nod);
+    
+            Juu=zeros(Nele,nod,nod);
+            Juv=zeros(Nele,nod,nod);
+            Jvv=zeros(Nele,nod,nod);
+    
+            % data weights w=1/dhdtErr^2 at the nodes, interpolated to the integration points (as in EvaluateJhdotAndDerivatives.m)
+            dhdtW=1./full(diag(Meas.dhdtCov));
+            dhdtWnod=reshape(dhdtW(MUA.connectivity,1),Nele,nod);
+    
+            for Iint=1:MUA.nip
+    
+                fun=shape_fun(Iint,ndim,nod,MUA.points) ;
+                detJ=MUA.DetJ(:,Iint);
+                Deriv=MUA.Deriv(:,:,:,Iint);
+    
+                Dx=reshape(Deriv(:,1,:),Nele,nod);
+                Dy=reshape(Deriv(:,2,:),Nele,nod);
+    
+                hint=hnod*fun;
+                rhoint=rhonod*fun;
+                dhdtWint=dhdtWnod*fun;
+    
+                dhdx=sum(Dx.*hnod,2);
+                dhdy=sum(Dy.*hnod,2);
+    
+                drhodx=sum(Dx.*rhonod,2);
+                drhody=sum(Dy.*rhonod,2);
+    
+                kx=dhdx+hint.*drhodx./rhoint;
+                ky=dhdy+hint.*drhody./rhoint;
+    
+                detJw=detJ*MUA.weights(Iint);
+    
+                % quadrature weight folded in here, once
+                W=detJw.*dhdtWint./Area;
+    
+                % variation of the residual with respect to the nodal velocities,
+                % Nele x nod
+                Gx=kx.*fun.'+hint.*Dx;
+                Gy=ky.*fun.'+hint.*Dy;
+    
+                for Inod=1:nod
+    
+                    WGx=W.*Gx(:,Inod);
+                    WGy=W.*Gy(:,Inod);
+    
+                    Juu(:,:,Inod)=Juu(:,:,Inod) + WGx.*Gx;
+                    Jvv(:,:,Inod)=Jvv(:,:,Inod) + WGy.*Gy;
+                    Juv(:,:,Inod)=Juv(:,:,Inod) + WGx.*Gy;
+    
+                end
+    
+            end
+    
+            %
+            %
+            % KJqq= [ Juu Juv ]
+            %       [ Jvu Jvv ]
+            %
+            % with J_vu(i,k) = J_uv(k,i), and the storage convention J**(:,Knod,Inod).
+            %
+            %
+    
+            Nnodes=MUA.Nnodes; %#ok<NASGU>
+            % (5 Dec 2026) assembled with the uv assembly pattern (AssembleUVBlocks.m) instead of sparse(I,J,V)
+            d2Jduvduv=AssembleUVBlocks(MUA,Juu,Jvv,Juv,permute(Juv,[1 3 2]),false)+d2Jduvduv ;   % J_vu(i,k) = J_uv(k,i)
+        end
 
     end
 

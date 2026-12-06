@@ -1,8 +1,8 @@
-function KFCC=FCC(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y)
+function KFCC=FCC(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y,b_C)
 
 kHe=IntegrationPointkH(CtrlVar,MUA,F) ;   % (2 Nov 2026) kH=1/l at the integration points (Nele x nip, or the scalar 1/lmin), consistent with the uv assembly
 
-narginchk(7,7)
+narginchk(7,8)   % (5 Dec 2026) optional 8th input: b_C (see below)
 
 %%
 %
@@ -42,79 +42,75 @@ v_node=reshape(F.vb(MUA.connectivity,1),Nele,nod);
 Psi_x_node=reshape(Psi_x(MUA.connectivity,1),Nele,nod);
 Psi_y_node=reshape(Psi_y(MUA.connectivity,1),Nele,nod);
 
-W=zeros(Nele,nip);          % integration-point weights
-P=zeros(nip,nod*nod);       % outer products of the shape functions
-
-for Iint=1:nip
-
-    fun=shape_fun(Iint,ndim,nod,MUA.points) ;
-    detJ=MUA.DetJ(:,Iint);
-
-    % these are all values at integration points
-
-    h=h_node*fun;
-    % The flotation thickness is evaluated at the integration point, h_f=rho_o (S-B)/rho with S, B and rho interpolated to the
-    % integration point, as in the forward model (uvMatrixAssemblySSTREAM.m), dIdBqGeneral.m, FBuv.m and FBB.m. This is not the same as
-    % interpolating a nodal h_f, which differs when the density varies horizontally.
-    hf=F.rhow*((S_node-B_node)*fun)./(rho_node*fun);
-    u=u_node*fun;     % u velocity at integration point Iint
-    v=v_node*fun;     % v velocity at integration point
-    u_e=sqrt(u.*u + v.*v+u0^2) ;
-
-    % For higher-order elements, C at integration points can become negative even if C is positive at all nodes.
-    % C=C_node*fun;
-    [C,dCeffdC,d2CeffdCdC]=SmoothFloor(C_node*fun,CtrlVar.Cmin,CtrlVar.CminWidth);  % smooth clipping
-    m=m_node*fun;
-
-    Psix=Psi_x_node*fun;
-    Psiy=Psi_y_node*fun;
-
-    G = HeavisideApprox(kHe(:,min(Iint,end)),h-hf,CtrlVar.Hh0);  % this is an external function
-
-    % single vector-exponent power:
-    %   (C+C0)^(-1/m-2) u_e^(1/m-1) = (u_e/(C+C0))^(1/m) / ( (C+C0)^2 u_e )
-    CC=C+C0;
-    tBeta=(u_e./CC).^(1./m);
-
-    % first and second derivatives of (G beta^2) with respect to Ceff
-    dGbeta2dC   = -G.*(1./m).*tBeta./(CC.*u_e);
-    d2Gbeta2dCC =  G.*((1+m)./m.^2).*tBeta./(CC.^2.*u_e);
-
-    % chain rule for the smooth floor: Ceff=Ceff(C), so the second derivative with
-    % respect to the nodal C picks up both (dCeff/dC)^2 and d2Ceff/dC2 terms
-    Kernel = d2Gbeta2dCC.*dCeffdC.^2 + dGbeta2dC.*d2CeffdCdC ;
-
-    % d2fdxdx=G.*((1+m)./m.^2).*tBeta./(CC.^2.*u_e).*(Psix.*u+Psiy.*v);
-    d2fdxdx=Kernel.*(Psix.*u+Psiy.*v);
-
-    detJw=detJ*MUA.weights(Iint);
-
-    W(:,Iint)=d2fdxdx.*detJw;
-    P(Iint,:)=reshape(fun*fun.',1,nod*nod);
-
+% (5 Dec 2026) compiled kernel, if CtrlVar.InverseMatrixAssembly.CompiledKernel=true (see UaCompiled/InverseKernelCompiled.m)
+UsedCompiled=false ;
+if exist("InverseKernelCompiled","file")==2
+    [ok,X]=InverseKernelCompiled("FCC",CtrlVar,MUA,{F.h,F.B,F.S,F.rho,F.C,F.m,F.ub,F.vb,Psi_x,Psi_y,kHe,F.rhow}) ;
+    if ok
+        H=X{1} ;
+        UsedCompiled=true ;
+    end
 end
-
-H=reshape(W*P,Nele,nod,nod);
+if ~UsedCompiled
+    W=zeros(Nele,nip);          % integration-point weights
+    P=zeros(nip,nod*nod);       % outer products of the shape functions
+    
+    for Iint=1:nip
+    
+        fun=shape_fun(Iint,ndim,nod,MUA.points) ;
+        detJ=MUA.DetJ(:,Iint);
+    
+        % these are all values at integration points
+    
+        h=h_node*fun;
+        % The flotation thickness is evaluated at the integration point, h_f=rho_o (S-B)/rho with S, B and rho interpolated to the
+        % integration point, as in the forward model (uvMatrixAssemblySSTREAM.m), dIdBqGeneral.m, FBuv.m and FBB.m. This is not the same as
+        % interpolating a nodal h_f, which differs when the density varies horizontally.
+        hf=F.rhow*((S_node-B_node)*fun)./(rho_node*fun);
+        u=u_node*fun;     % u velocity at integration point Iint
+        v=v_node*fun;     % v velocity at integration point
+        u_e=sqrt(u.*u + v.*v+u0^2) ;
+    
+        % For higher-order elements, C at integration points can become negative even if C is positive at all nodes.
+        % C=C_node*fun;
+        [C,dCeffdC,d2CeffdCdC]=SmoothFloor(C_node*fun,CtrlVar.Cmin,CtrlVar.CminWidth);  % smooth clipping
+        m=m_node*fun;
+    
+        Psix=Psi_x_node*fun;
+        Psiy=Psi_y_node*fun;
+    
+        G = HeavisideApprox(kHe(:,min(Iint,end)),h-hf,CtrlVar.Hh0);  % this is an external function
+    
+        % single vector-exponent power:
+        %   (C+C0)^(-1/m-2) u_e^(1/m-1) = (u_e/(C+C0))^(1/m) / ( (C+C0)^2 u_e )
+        CC=C+C0;
+        tBeta=(u_e./CC).^(1./m);
+    
+        % first and second derivatives of (G beta^2) with respect to Ceff
+        dGbeta2dC   = -G.*(1./m).*tBeta./(CC.*u_e);
+        d2Gbeta2dCC =  G.*((1+m)./m.^2).*tBeta./(CC.^2.*u_e);
+    
+        % chain rule for the smooth floor: Ceff=Ceff(C), so the second derivative with
+        % respect to the nodal C picks up both (dCeff/dC)^2 and d2Ceff/dC2 terms
+        Kernel = d2Gbeta2dCC.*dCeffdC.^2 + dGbeta2dC.*d2CeffdCdC ;
+    
+        % d2fdxdx=G.*((1+m)./m.^2).*tBeta./(CC.^2.*u_e).*(Psix.*u+Psiy.*v);
+        d2fdxdx=Kernel.*(Psix.*u+Psiy.*v);
+    
+        detJw=detJ*MUA.weights(Iint);
+    
+        W(:,Iint)=d2fdxdx.*detJw;
+        P(Iint,:)=reshape(fun*fun.',1,nod*nod);
+    
+    end
+    
+    H=reshape(W*P,Nele,nod,nod);
+end
 
 
 % Now we build the matrix, collect all values and indices into vectors and only make one call to the sparse function
-Iind=zeros(nod*nod*Nele,1,'uint32');
-Jind=zeros(nod*nod*Nele,1,'uint32');
-Xval=zeros(nod*nod*Nele,1);
-
-istak=0;
-for Inode=1:nod
-    for Jnode=1:nod
-
-        Iind(istak+1:istak+Nele)=MUA.connectivity(:,Inode);
-        Jind(istak+1:istak+Nele)=MUA.connectivity(:,Jnode);
-        Xval(istak+1:istak+Nele)=H(:,Inode,Jnode);
-        istak=istak+Nele;
-
-    end
-end
-
-KFCC=sparse(Iind,Jind,Xval,nNodes,nNodes);
+% (5 Dec 2026) assembled with the nodal assembly pattern (AssembleNodalBlock.m) instead of sparse(I,J,V)
+KFCC=AssembleNodalBlock(MUA,H,"RowCol") ;
 
 %%
 % This function calculates:
@@ -138,7 +134,11 @@ if contains(lower(CtrlVar.Inverse.InvertFor),'logc')
     ln10 = log(10);
     C_nodal = F.C(:);
 
-    b_C=dIdCq(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y);  % this function has already done the lin to log conversion
+    % (5 Dec 2026) b_C (the gradient dI/dlog10(C), the C part of JGHouts.dIdp) can be passed by the caller (AssembleHessianBlocks.m,
+    % via Fpp.m), as it has already been calculated in Misfit.m for the same state and adjoint variables. Otherwise it is calculated here.
+    if nargin<8 || isempty(b_C)
+        b_C=dIdCq(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y);  % this function has already done the lin to log conversion
+    end
     D = spdiags(C_nodal*ln10, 0, nNodes, nNodes);
     KFCC = D*KFCC*D  + spdiags(b_C(:)*ln10, 0, nNodes, nNodes);
 

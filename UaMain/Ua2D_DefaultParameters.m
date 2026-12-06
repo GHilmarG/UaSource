@@ -703,6 +703,7 @@ CtrlVar.LinearSolver.PARDISO.BackwardErrorTolerance=1e-12;   % (24 Nov 2026) if 
                                                           % (nonsymmetric systems), and if that does not help, decomposition is used instead.
                                                           % Replaces ResidualTolerance (relative residual, 1e-10), which is not scale invariant
                                                           % and could not be reached for badly scaled systems by any solver (see UaPardisoSolve.m)
+CtrlVar.LinearSolver.PARDISO.CheckAllSolves=false;   % (5 Dec 2026) if false, the backward error is checked for the first solve with each factorisation only (see UaPardisoSolve.m)
 CtrlVar.LinearSolver.PARDISO.MinimumSize=10000;          % systems with fewer unknowns are solved with mldivide (the analysis by PARDISO would cost
                                                           % more than it saves); diagonal systems are always solved directly
 CtrlVar.LinearSolver.PARDISO.StructuralPattern=true;     % use the structural sparsity pattern of the mesh (MUA.uvAssemblyPattern,
@@ -3045,6 +3046,8 @@ CtrlVar.hMatrixAssembly.CompiledKernel=false;     % (31 Oct 2026) If true, the h
                                                   % MassContinuityEquation.m) uses the compiled element-based kernel in UaSource/UaCompiled, in the same way as
                                                   % CtrlVar.uvhMatrixAssembly.CompiledKernel for the uvh assembly. Results are the same to round-off. Not used if
                                                   % the matrix dFdt is requested (stability analysis). See UaCompiled/README.md.
+CtrlVar.InverseMatrixAssembly.CompiledKernel=false;   % (5 Dec 2026) compiled kernels for the blocks of the Hessian of the inverse problem (Jqq, dFuvdA, dFuvdC, ...;
+                                                      % see UaCompiled/InverseKernelCompiled.m, built with BuildUaCompiled.m)
 CtrlVar.OnlyCalcBasalDragAndEffectiveViscosity=false ;
 CtrlVar.DevelopmentVersion=false ; % Internal variable, always set to false
 % (unless you want to use some untried, untested and unfinished features....)

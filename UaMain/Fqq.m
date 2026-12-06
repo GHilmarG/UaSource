@@ -66,144 +66,157 @@ mnod=reshape(F.m(MUA.connectivity,1),Nele,nod);
 
 rhonod=reshape(F.rho(MUA.connectivity,1),Nele,nod);
 
-Fuu=zeros(Nele,nod,nod);
-Fvv=zeros(Nele,nod,nod);
-Fuv=zeros(Nele,nod,nod);
-
-% Int loop and first node loop fully vectorized 
-for Iint=1:MUA.nip
-
-    fun=shape_fun(Iint,ndim,nod,MUA.points) ;
-    detJ=MUA.DetJ(:,Iint);
-    Deriv=MUA.Deriv(:,:,:,Iint);
-
-    Dx=reshape(Deriv(:,1,:),Nele,nod);
-    Dy=reshape(Deriv(:,2,:),Nele,nod);
-
-    h=hnod*fun;
-
-    B=Bnod*fun;
-    S=Snod*fun;
-    H=S-B;
-
-    u=unod*fun;
-    v=vnod*fun;
-
-    % values of the adjoint fields at the integration point
-    Psi_x_int=Psi_xnod*fun;
-    Psi_y_int=Psi_ynod*fun;
-
-    n=nnod*fun;
-    % For higher-order elements AGlen can become negative at integration points, even if AGlen is positive at all nodes.
-    % A=AGlennod*fun;
-    % A(A<CtrlVar.AGlenmin)=CtrlVar.AGlenmin;
-    A=SmoothFloor(AGlennod*fun,CtrlVar.AGlenmin,CtrlVar.AGlenminWidth);  % smooth clipping, no chain rule: q is the differentiation variable here
-
-    m=mnod*fun;
-    % For higher-order elements, Cint can become negative even if Cnod is positive at all nodes.
-    % C=Cnod*fun;
-    % C(C<CtrlVar.Cmin)=CtrlVar.Cmin;
-    C=SmoothFloor(Cnod*fun,CtrlVar.Cmin,CtrlVar.CminWidth);  % smooth clipping, no chain rule: q is the differentiation variable here
-
-    rho=rhonod*fun;
-
-    hf=F.rhow*H./rho;
-    He=HeavisideApprox(kHe(:,min(Iint,end)),h-hf,CtrlVar.Hh0);
-    G=He;
-
-    % --- gradients at the integration point -----------------------------
-
-    dudx=sum(Dx.*unod,2);
-    dudy=sum(Dy.*unod,2);
-    dvdx=sum(Dx.*vnod,2);
-    dvdy=sum(Dy.*vnod,2);
-
-    dPsi_xdx=sum(Dx.*Psi_xnod,2);
-    dPsi_xdy=sum(Dy.*Psi_xnod,2);
-    dPsi_ydx=sum(Dx.*Psi_ynod,2);
-    dPsi_ydy=sum(Dy.*Psi_ynod,2);
-
-    % --- constitutive quantities, all Nele x 1 --------------------------
-
-    E_1=4.*dudx+2.*dvdy;
-    E_2=dudy+dvdx;
-    F_1=4.*dvdy+2.*dudx;
-
-    e_eff=sqrt(dudx.^2+dvdy.^2+dudx.*dvdy+0.25.*(dvdx+dudy).^2+Eps0.^2);
-    u_e=sqrt(u.^2+v.^2+u0.^2);
-
-    % one vector-exponent power for the viscosity family
-    tEta=(e_eff./A).^(1./n);              % = A^(-1/n) e_eff^(1/n)
-    p3=tEta./e_eff.^3;                    % = A^(-1/n) e_eff^((1-3n)/n)
-    p5=p3./e_eff.^2;                      % = A^(-1/n) e_eff^((1-5n)/n)
-
-    c1=(1-n)./(8.*n).*p3;
-    c2=((1-n).*(1-3.*n))./(32.*n.^2).*p5;
-
-    % one vector-exponent power for the sliding family
-    tBeta=(u_e./(C+C0)).^(1./m);          % = (C+C0)^(-1/m) u_e^(1/m)
-    q3=tBeta./u_e.^3;                     % = (C+C0)^(-1/m) u_e^((1-3m)/m)
-    q5=q3./u_e.^2;                        % = (C+C0)^(-1/m) u_e^((1-5m)/m)
-
-    b1=(1-m)./m.*q3;
-    b2=(1-m)./m.*q5;
-
-    % --- contraction weights --------------------------------------------
-
-    Weta =h.*(E_1.*dPsi_xdx+E_2.*(dPsi_xdy+dPsi_ydx)+F_1.*dPsi_ydy);
-    Wbeta=G.*(u.*Psi_x_int+v.*Psi_y_int);
-
-    Q1=4.*dPsi_xdx+2.*dPsi_ydy;
-    Q2=dPsi_xdy+dPsi_ydx;
-    Q3=2.*dPsi_xdx+4.*dPsi_ydy;
-
-    detJw=detJ*MUA.weights(Iint);
-
-    % quadrature weight folded in here, once, rather than onto Nele x nod arrays
-    WC2=Weta.*c2.*detJw;
-    WC1=Weta.*c1.*detJw;
-    HC1=h.*c1.*detJw;
-
-    % the complete sliding contribution collapses onto three Nele x 1 fields,
-    % because the phi_i phi_k dependence is a pure scalar product
-    Nuu=(Wbeta.*(b2.*((1-2.*m)./m.*u.^2+v.^2+u0.^2))+2.*G.*b1.*u.*Psi_x_int).*detJw;
-    Nvv=(Wbeta.*(b2.*((1-2.*m)./m.*v.^2+u.^2+u0.^2))+2.*G.*b1.*v.*Psi_y_int).*detJw;
-    Nuv=(Wbeta.*(((1-3.*m)./m).*b2.*u.*v)+G.*b1.*(v.*Psi_x_int+u.*Psi_y_int)).*detJw;
-
-    % --- per-node arrays, Nele x nod ------------------------------------
-
-    T =E_1.*Dx+E_2.*Dy;
-    Sq=F_1.*Dy+E_2.*Dx;
-    Ru=Q1.*Dx+Q2.*Dy;
-    Rv=Q3.*Dy+Q2.*Dx;
-
-    % --- node loop: Inod only, Knod vectorised --------------------------
-
-    for Inod=1:nod
-
-        Ti =T(:,Inod);
-        Si =Sq(:,Inod);
-        Rui=Ru(:,Inod);
-        Rvi=Rv(:,Inod);
-        dxi=Dx(:,Inod);
-        dyi=Dy(:,Inod);
-
-        PP=fun(Inod)*fun.';               % 1 x nod
-
-        Fuu(:,:,Inod)=Fuu(:,:,Inod) ...
-            + WC2.*(Ti.*T) + 4.*WC1.*(dxi.*Dx+0.25.*dyi.*Dy) ...
-            + HC1.*(Ti.*Ru+T.*Rui) + Nuu.*PP;
-
-        Fvv(:,:,Inod)=Fvv(:,:,Inod) ...
-            + WC2.*(Si.*Sq) + 4.*WC1.*(dyi.*Dy+0.25.*dxi.*Dx) ...
-            + HC1.*(Si.*Rv+Sq.*Rvi) + Nvv.*PP;
-
-        Fuv(:,:,Inod)=Fuv(:,:,Inod) ...
-            + WC2.*(Ti.*Sq) + WC1.*(2.*dxi.*Dy+dyi.*Dx) ...
-            + HC1.*(Ti.*Rv+Sq.*Rui) + Nuv.*PP;
-
+% (5 Dec 2026) compiled kernel, if CtrlVar.InverseMatrixAssembly.CompiledKernel=true (see UaCompiled/InverseKernelCompiled.m)
+UsedCompiled=false ;
+if exist("InverseKernelCompiled","file")==2
+    [ok,X]=InverseKernelCompiled("Fqq",CtrlVar,MUA,{F.h,F.S,F.B,F.ub,F.vb,Psi_x,Psi_y,F.AGlen,F.n,F.C,F.m,F.rho,kHe,F.rhow}) ;
+    if ok
+        Fuu=X{1} ;
+        Fvv=X{2} ;
+        Fuv=X{3} ;
+        UsedCompiled=true ;
     end
-
+end
+if ~UsedCompiled
+    Fuu=zeros(Nele,nod,nod);
+    Fvv=zeros(Nele,nod,nod);
+    Fuv=zeros(Nele,nod,nod);
+    
+    % Int loop and first node loop fully vectorized 
+    for Iint=1:MUA.nip
+    
+        fun=shape_fun(Iint,ndim,nod,MUA.points) ;
+        detJ=MUA.DetJ(:,Iint);
+        Deriv=MUA.Deriv(:,:,:,Iint);
+    
+        Dx=reshape(Deriv(:,1,:),Nele,nod);
+        Dy=reshape(Deriv(:,2,:),Nele,nod);
+    
+        h=hnod*fun;
+    
+        B=Bnod*fun;
+        S=Snod*fun;
+        H=S-B;
+    
+        u=unod*fun;
+        v=vnod*fun;
+    
+        % values of the adjoint fields at the integration point
+        Psi_x_int=Psi_xnod*fun;
+        Psi_y_int=Psi_ynod*fun;
+    
+        n=nnod*fun;
+        % For higher-order elements AGlen can become negative at integration points, even if AGlen is positive at all nodes.
+        % A=AGlennod*fun;
+        % A(A<CtrlVar.AGlenmin)=CtrlVar.AGlenmin;
+        A=SmoothFloor(AGlennod*fun,CtrlVar.AGlenmin,CtrlVar.AGlenminWidth);  % smooth clipping, no chain rule: q is the differentiation variable here
+    
+        m=mnod*fun;
+        % For higher-order elements, Cint can become negative even if Cnod is positive at all nodes.
+        % C=Cnod*fun;
+        % C(C<CtrlVar.Cmin)=CtrlVar.Cmin;
+        C=SmoothFloor(Cnod*fun,CtrlVar.Cmin,CtrlVar.CminWidth);  % smooth clipping, no chain rule: q is the differentiation variable here
+    
+        rho=rhonod*fun;
+    
+        hf=F.rhow*H./rho;
+        He=HeavisideApprox(kHe(:,min(Iint,end)),h-hf,CtrlVar.Hh0);
+        G=He;
+    
+        % --- gradients at the integration point -----------------------------
+    
+        dudx=sum(Dx.*unod,2);
+        dudy=sum(Dy.*unod,2);
+        dvdx=sum(Dx.*vnod,2);
+        dvdy=sum(Dy.*vnod,2);
+    
+        dPsi_xdx=sum(Dx.*Psi_xnod,2);
+        dPsi_xdy=sum(Dy.*Psi_xnod,2);
+        dPsi_ydx=sum(Dx.*Psi_ynod,2);
+        dPsi_ydy=sum(Dy.*Psi_ynod,2);
+    
+        % --- constitutive quantities, all Nele x 1 --------------------------
+    
+        E_1=4.*dudx+2.*dvdy;
+        E_2=dudy+dvdx;
+        F_1=4.*dvdy+2.*dudx;
+    
+        e_eff=sqrt(dudx.^2+dvdy.^2+dudx.*dvdy+0.25.*(dvdx+dudy).^2+Eps0.^2);
+        u_e=sqrt(u.^2+v.^2+u0.^2);
+    
+        % one vector-exponent power for the viscosity family
+        tEta=(e_eff./A).^(1./n);              % = A^(-1/n) e_eff^(1/n)
+        p3=tEta./e_eff.^3;                    % = A^(-1/n) e_eff^((1-3n)/n)
+        p5=p3./e_eff.^2;                      % = A^(-1/n) e_eff^((1-5n)/n)
+    
+        c1=(1-n)./(8.*n).*p3;
+        c2=((1-n).*(1-3.*n))./(32.*n.^2).*p5;
+    
+        % one vector-exponent power for the sliding family
+        tBeta=(u_e./(C+C0)).^(1./m);          % = (C+C0)^(-1/m) u_e^(1/m)
+        q3=tBeta./u_e.^3;                     % = (C+C0)^(-1/m) u_e^((1-3m)/m)
+        q5=q3./u_e.^2;                        % = (C+C0)^(-1/m) u_e^((1-5m)/m)
+    
+        b1=(1-m)./m.*q3;
+        b2=(1-m)./m.*q5;
+    
+        % --- contraction weights --------------------------------------------
+    
+        Weta =h.*(E_1.*dPsi_xdx+E_2.*(dPsi_xdy+dPsi_ydx)+F_1.*dPsi_ydy);
+        Wbeta=G.*(u.*Psi_x_int+v.*Psi_y_int);
+    
+        Q1=4.*dPsi_xdx+2.*dPsi_ydy;
+        Q2=dPsi_xdy+dPsi_ydx;
+        Q3=2.*dPsi_xdx+4.*dPsi_ydy;
+    
+        detJw=detJ*MUA.weights(Iint);
+    
+        % quadrature weight folded in here, once, rather than onto Nele x nod arrays
+        WC2=Weta.*c2.*detJw;
+        WC1=Weta.*c1.*detJw;
+        HC1=h.*c1.*detJw;
+    
+        % the complete sliding contribution collapses onto three Nele x 1 fields,
+        % because the phi_i phi_k dependence is a pure scalar product
+        Nuu=(Wbeta.*(b2.*((1-2.*m)./m.*u.^2+v.^2+u0.^2))+2.*G.*b1.*u.*Psi_x_int).*detJw;
+        Nvv=(Wbeta.*(b2.*((1-2.*m)./m.*v.^2+u.^2+u0.^2))+2.*G.*b1.*v.*Psi_y_int).*detJw;
+        Nuv=(Wbeta.*(((1-3.*m)./m).*b2.*u.*v)+G.*b1.*(v.*Psi_x_int+u.*Psi_y_int)).*detJw;
+    
+        % --- per-node arrays, Nele x nod ------------------------------------
+    
+        T =E_1.*Dx+E_2.*Dy;
+        Sq=F_1.*Dy+E_2.*Dx;
+        Ru=Q1.*Dx+Q2.*Dy;
+        Rv=Q3.*Dy+Q2.*Dx;
+    
+        % --- node loop: Inod only, Knod vectorised --------------------------
+    
+        for Inod=1:nod
+    
+            Ti =T(:,Inod);
+            Si =Sq(:,Inod);
+            Rui=Ru(:,Inod);
+            Rvi=Rv(:,Inod);
+            dxi=Dx(:,Inod);
+            dyi=Dy(:,Inod);
+    
+            PP=fun(Inod)*fun.';               % 1 x nod
+    
+            Fuu(:,:,Inod)=Fuu(:,:,Inod) ...
+                + WC2.*(Ti.*T) + 4.*WC1.*(dxi.*Dx+0.25.*dyi.*Dy) ...
+                + HC1.*(Ti.*Ru+T.*Rui) + Nuu.*PP;
+    
+            Fvv(:,:,Inod)=Fvv(:,:,Inod) ...
+                + WC2.*(Si.*Sq) + 4.*WC1.*(dyi.*Dy+0.25.*dxi.*Dx) ...
+                + HC1.*(Si.*Rv+Sq.*Rvi) + Nvv.*PP;
+    
+            Fuv(:,:,Inod)=Fuv(:,:,Inod) ...
+                + WC2.*(Ti.*Sq) + WC1.*(2.*dxi.*Dy+dyi.*Dx) ...
+                + HC1.*(Ti.*Rv+Sq.*Rui) + Nuv.*PP;
+    
+        end
+    
+    end
 end
 
 %
@@ -215,44 +228,11 @@ end
 %
 %
 
-nnz4=4*nod*nod*Nele;
-Iind=zeros(nnz4,1,'uint32');
-Jind=zeros(nnz4,1,'uint32');
-Xval=zeros(nnz4,1);
-
-istak=0;
 Nnodes=MUA.Nnodes;
+% (5 Dec 2026) assembled with the uv assembly pattern (AssembleUVBlocks.m) instead of sparse(I,J,V); symmetrised in the value array
+KFqq=AssembleUVBlocks(MUA,Fuu,Fvv,Fuv,permute(Fuv,[1 3 2]),true) ;   % F_vu(i,k) = F_uv(k,i)
 
-for Inod=1:nod
-    for Knod=1:nod
-
-        Iind(istak+1:istak+Nele)=MUA.connectivity(:,Inod);
-        Jind(istak+1:istak+Nele)=MUA.connectivity(:,Knod);
-        Xval(istak+1:istak+Nele)=Fuu(:,Knod,Inod);
-        istak=istak+Nele;
-
-        Iind(istak+1:istak+Nele)=MUA.connectivity(:,Inod)+Nnodes;
-        Jind(istak+1:istak+Nele)=MUA.connectivity(:,Knod)+Nnodes;
-        Xval(istak+1:istak+Nele)=Fvv(:,Knod,Inod);
-        istak=istak+Nele;
-
-        Iind(istak+1:istak+Nele)=MUA.connectivity(:,Inod);
-        Jind(istak+1:istak+Nele)=MUA.connectivity(:,Knod)+Nnodes;
-        Xval(istak+1:istak+Nele)=Fuv(:,Knod,Inod);
-        istak=istak+Nele;
-
-        Iind(istak+1:istak+Nele)=MUA.connectivity(:,Inod)+Nnodes;
-        Jind(istak+1:istak+Nele)=MUA.connectivity(:,Knod);
-        Xval(istak+1:istak+Nele)=Fuv(:,Inod,Knod);   % F_vu(i,k) = F_uv(k,i)
-        istak=istak+Nele;
-
-    end
-end
-
-KFqq=sparse(Iind,Jind,Xval,2*Nnodes,2*Nnodes);
-
-% symmetric by construction; a safeguard only
-KFqq=(KFqq'+KFqq)/2;
+% (5 Dec 2026) symmetrisation (K+K')/2 now done in AssembleUVBlocks
 
 if CtrlVar.Inverse.TestDirectAdjoint.isTrue
 

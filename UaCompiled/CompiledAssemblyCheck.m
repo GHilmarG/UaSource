@@ -5,6 +5,8 @@ function [ok,RK,KernelFull,KernelRonly]=CompiledAssemblyCheck(CtrlVar,MUA,Assemb
 %   [ok,RK,KernelFull,KernelRonly]=CompiledAssemblyCheck(CtrlVar,MUA,"uv")     % CtrlVar.uvMatrixAssembly.CompiledKernel=true
 %   [ok,RK,KernelFull,KernelRonly]=CompiledAssemblyCheck(CtrlVar,MUA,"uvh")    % CtrlVar.uvhMatrixAssembly.CompiledKernel=true
 %   [ok,RK,KernelFull,KernelRonly]=CompiledAssemblyCheck(CtrlVar,MUA,"h")      % CtrlVar.hMatrixAssembly.CompiledKernel=true (31 Oct 2026)
+%   [ok,RK,Kernel]=CompiledAssemblyCheck(CtrlVar,MUA,Name)     % (5 Dec 2026) kernels of the Hessian blocks of the inverse problem, Name one of
+%                                                              % "Jqq", "dFuvdA", "dFuvdC", "Fqq", "FAA", "FCC", "FAuv", "FCuv" (see InverseKernelCompiled.m)
 %
 % ok          : true if the compiled kernel can be used for these options and this element type
 % RK          : run-time parameters for the kernel (see MakeKernelParamsFlex.m)
@@ -45,9 +47,12 @@ switch Assembly
         Caller="uvhMatrixAssembly" ; Kernel="uvhKernel" ; PatternField="uvhAssemblyPattern" ; PatternFields=["map","i0","j0","iR","TopologyKey"] ;
     case "h"
         Caller="hMatrixAssembly" ; Kernel="hKernel" ; PatternField="hAssemblyPattern" ; PatternFields=["map","i0","j0","iR","TopologyKey"] ;
+    case {"Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"}   % (5 Dec 2026) kernels of the Hessian blocks of the inverse problem
+        Caller=Assembly ; Kernel=Assembly+"Kernel" ; PatternField="" ; PatternFields=strings(0) ;
     otherwise
         error("CompiledAssemblyCheck:Assembly","Assembly must be ""uv"", ""uvh"" or ""h"".")
 end
+IsInverse=PatternField=="" ;   % (5 Dec 2026) inverse kernels: one MEX file per variant, no residual-only version, no pattern needed
 if ~isfield(State,Assembly) ; State.(Assembly)=S0 ; end
 S=State.(Assembly) ;
 
@@ -68,20 +73,27 @@ elseif MUA.nod>10 || MUA.nip>37
 else
     if MUA.nod==3 && MUA.nip==6
         Variant="n3i6" ; KernelFull=Kernel+"Full_n3i6_mex" ; KernelRonly=Kernel+"Ronly_n3i6_mex" ;   % fixed sizes, faster
+        if IsInverse ; KernelFull=Kernel+"_n3i6_mex" ; KernelRonly="" ; end
     else
         Variant="general" ; KernelFull=Kernel+"Full_mex" ; KernelRonly=Kernel+"Ronly_mex" ;
+        if IsInverse ; KernelFull=Kernel+"_mex" ; KernelRonly="" ; end
     end
     if ~isfield(S.MexFound,Variant)
-        S.MexFound.(Variant) = exist(KernelFull,"file")==3 && exist(KernelRonly,"file")==3 && exist("SparseFromCSC","file")==3 ;
+        if IsInverse
+            S.MexFound.(Variant) = exist(KernelFull,"file")==3 ;
+        else
+            S.MexFound.(Variant) = exist(KernelFull,"file")==3 && exist(KernelRonly,"file")==3 && exist("SparseFromCSC","file")==3 ;
+        end
     end
-    HasPattern = isfield(MUA,PatternField) && ~isempty(MUA.(PatternField)) && all(isfield(MUA.(PatternField),PatternFields)) ;
+    HasPattern = IsInverse || isfield(MUA,PatternField) && ~isempty(MUA.(PatternField)) && all(isfield(MUA.(PatternField),PatternFields)) ;
     if ~HasPattern
         Reason="the mesh has no cached "+Assembly+" assembly pattern (MUA."+PatternField+", see AssemblyPatternCache.m)" ;
     elseif ~S.MexFound.(Variant)
         Reason="not all of the MEX files "+KernelFull+", "+KernelRonly+" and SparseFromCSC were found (they are built with BuildUaCompiled.m in UaSource/UaCompiled)" ;
     else
         if ~isfield(S.UpToDate,Variant)   % once per session and variant: built with this release, sources unchanged since?
-            [u,Why,Note]=UaCompiledBuildInfo("check",[KernelFull,KernelRonly,"SparseFromCSC"]) ;
+            if IsInverse ; MexList=KernelFull ; else ; MexList=[KernelFull,KernelRonly,"SparseFromCSC"] ; end
+            [u,Why,Note]=UaCompiledBuildInfo("check",MexList) ;
             S.UpToDate.(Variant)=struct("ok",u,"Reason",Why) ;
             if Note~="" && ~any(S.Printed==Note)
                 S.Printed(end+1)=Note ;

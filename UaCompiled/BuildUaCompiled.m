@@ -11,6 +11,8 @@ function BuildUaCompiled(Variants)
 %   Full_n3i6, Ronly_n3i6  : the same for linear elements with 6 integration points only (fixed sizes, faster)
 %   uvFull, uvRonly, uvFull_n3i6, uvRonly_n3i6 : the same for the uv kernel (uvElementKernel.m, 30 Oct 2026)
 %   hFull, hRonly, hFull_n3i6, hRonly_n3i6     : the same for the h kernel (hElementKernel.m, 31 Oct 2026)
+%   Jqq, dFuvdA, dFuvdC, Fqq, FAA, FCC, FAuv, FCuv (and each with _n3i6): the kernels of the blocks of the Hessian of the inverse problem
+%                            (<Name>Kernel.m, 5 Dec 2026), used through InverseKernelCompiled.m if CtrlVar.InverseMatrixAssembly.CompiledKernel=true
 %   Sparse                 : SparseFromCSC, creates the sparse matrix directly from its CSC arrays (hand-written C, built with mex)
 %
 % The MEX files are written to this folder, the intermediate files of the code generation to tempdir. The MATLAB release and
@@ -26,7 +28,8 @@ function BuildUaCompiled(Variants)
 %%
 
 if nargin<1 || isempty(Variants)
-    Variants=["Full","Ronly","Full_n3i6","Ronly_n3i6","uvFull","uvRonly","uvFull_n3i6","uvRonly_n3i6","hFull","hRonly","hFull_n3i6","hRonly_n3i6","Sparse"];
+    InverseVariants=reshape([["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"] ; ["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"]+"_n3i6"],1,[]) ;   % (5 Dec 2026) inverse kernels
+    Variants=["Full","Ronly","Full_n3i6","Ronly_n3i6","uvFull","uvRonly","uvFull_n3i6","uvRonly_n3i6","hFull","hRonly","hFull_n3i6","hRonly_n3i6","Sparse",InverseVariants];
 end
 Variants=string(Variants);
 
@@ -88,7 +91,14 @@ for v=Variants
             Conn=coder.typeof(0,[Inf nod],[1 vs(1)]);
             % MUA, Deriv, DetJ, connectivity, b h u v AGlen n C m (8), q muk V0 (3), h0 u0 v0 as0 ab0 as1 ab1 dadh B S rho (11), LSFMask hBCsMask (2),
             % melange (8), R, rhow g ca sa dt, IntOut, invPtr, invIdx
-            if startsWith(v,"h")    % h kernel (hElementKernel.m, 31 Oct 2026): 12 nodal fields, R, rPtr, rIdx, invPtr, invIdx
+            InvBase=extractBefore(v+"_","_") ;
+            if any(InvBase==["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"])   % (5 Dec 2026) inverse kernels
+                args=[{MUAuvt,Deriv,DetJ,Conn}, InverseKernelArgs(InvBase,V,RT)] ;
+                args{1}.Fields.points=coder.typeof(0,[nip 2],[vs(2) 0]) ;
+                args{1}.Fields.weights=coder.typeof(0,[1 nip],[0 vs(2)]) ;
+                Kernel=InvBase+"Kernel" ; Base="" ; if endsWith(v,"_n3i6") ; Base="_n3i6" ; end
+                Entry=Kernel ; OutName=Kernel+Base+"_mex" ;
+            elseif startsWith(v,"h")    % h kernel (hElementKernel.m, 31 Oct 2026): 12 nodal fields, R, rPtr, rIdx, invPtr, invIdx
                 args=[{M,Deriv,DetJ,Conn}, repmat({V},1,12), {RT,U,U,U,U}];
                 Kernel="hKernel"; Base=extractAfter(v,1);
             elseif startsWith(v,"uv")   % uv kernel (uvElementKernel.m): 14 nodal fields, 8 melange fields, R, rhow, g, ca, sa, rPtr, rIdx, invPtr, invIdx, perm
@@ -98,8 +108,9 @@ for v=Variants
                 args=[{M,Deriv,DetJ,Conn}, repmat({V},1,8), {V,V,V}, repmat({V},1,11), {V,V}, repmat({V},1,8), {RT,0,0,0,0,0,false,U,U,U,U,V}];   % rPtr, rIdx, invPtr, invIdx, lGLv (nodal transition length of the grounding-line mask, Nnodes x 1 or empty, 2 Nov 2026)
                 Kernel="uvhKernel"; Base=v;
             end
-            Entry=Kernel+extractBefore(Base+"_","_");
-            OutName=Kernel+Base+"_mex";
+            if ~any(InvBase==["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"])
+                Entry=Kernel+extractBefore(Base+"_","_"); OutName=Kernel+Base+"_mex";
+            end
             fprintf('BuildUaCompiled: %s -> %s\n',Entry,OutName);
             codegen(char(Entry),'-config',cfg,'-args',args,'-o',char(fullfile(Folder,OutName)),'-d',char(fullfile(tempdir,'UaCompiledBuild',OutName)));
             Built(end+1)=OutName; %#ok<AGROW>
@@ -114,4 +125,26 @@ if ~isempty(Built)
     fprintf('BuildUaCompiled: build information recorded in UaCompiledBuildInfo_%s.mat\n',mexext);
 end
 
+end
+
+
+function args=InverseKernelArgs(Name,V,RT)
+% (5 Dec 2026) types of the inputs of the inverse kernels after MUA, Deriv, DetJ and the connectivity (see <Name>Kernel.m)
+KH=coder.typeof(0,[Inf 37],[1 1]) ;   % kH at the integration points (Nele x nip), or a scalar
+switch Name
+    case "Jqq"
+        args=[repmat({V},1,3), {0,RT}] ;                  % h, rho, w ; Area
+    case "dFuvdA"
+        args=[repmat({V},1,5), {RT}] ;                    % h, u, v, A, n
+    case "dFuvdC"
+        args=[repmat({V},1,11), {KH,0,0,RT}] ;            % h, u, v, C, m, q, muk, V0, B, S, rho ; kH, rhow, g
+    case {"FAA","FAuv"}
+        args=[repmat({V},1,7), {RT}] ;                    % FAA: h, A, n, u, v, Psi_x, Psi_y ; FAuv: h, u, v, A, n, Psi_x, Psi_y
+    case {"FCC","FCuv"}
+        args=[repmat({V},1,10), {KH,0,RT}] ;              % FCC: h, B, S, rho, C, m, u, v, Psi_x, Psi_y ; FCuv: h, B, S, rho, u, v, Psi_x, Psi_y, C, m ; kH, rhow
+    case "Fqq"
+        args=[repmat({V},1,12), {KH,0,RT}] ;              % h, S, B, u, v, Psi_x, Psi_y, A, n, C, m, rho ; kH, rhow
+    otherwise
+        error("BuildUaCompiled:InverseKernel","The inverse kernel %s is not yet available.",Name)
+end
 end

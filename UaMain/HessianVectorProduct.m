@@ -31,7 +31,7 @@ L=Blocks.L ;
 if isempty(L) ; g=[] ; else ; g=zeros(size(L,1),m) ; end
 
 % 1) W = xi V
-W=SolveK(Blocks,Blocks.K,L,-Blocks.Fp*V,g,CtrlVar,Blocks.dA) ;
+W=SolveK(Blocks,Blocks.K,L,-(Blocks.Fp*V),g,CtrlVar,Blocks.dA) ;   % (5 Dec 2026) brackets: -Blocks.Fp*V forms -Fp explicitly before the product
 
 % 2)
 A=Blocks.Kqq*W+Blocks.Kpq'*V ;
@@ -54,7 +54,7 @@ else
 end
 
 % 4)
-HV=-Blocks.Fp'*Y+Blocks.Kpq*W+Blocks.Kpp*V ;
+HV=-(Blocks.Fp'*Y)+Blocks.Kpq*W+Blocks.Kpp*V ;   % (5 Dec 2026) brackets: -Blocks.Fp'*Y is evaluated as (-(Fp'))*Y, which forms -Fp' explicitly (88 ms per call for a 5 km mesh, now about 1 ms)
 
 end
 

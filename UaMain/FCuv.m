@@ -117,108 +117,98 @@ mnod=reshape(F.m(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
 
 
-Hu=zeros(MUA.Nele,MUA.nod,MUA.nod);
-Hv=zeros(MUA.Nele,MUA.nod,MUA.nod);
-
-for Iint=1:MUA.nip
-
-    fun=shape_fun(Iint,ndim,MUA.nod,MUA.points) ;
-    % Deriv=MUA.Deriv(:,:,:,Iint);  % Deriv at integration points
-    detJ=MUA.DetJ(:,Iint);
-
-    h=hnod*fun;
-    % The flotation thickness is evaluated at the integration point, h_f=rho_o (S-B)/rho with S, B and rho interpolated to the
-    % integration point, as in the forward model (uvMatrixAssemblySSTREAM.m), dIdBqGeneral.m, FBuv.m and FBB.m. This is not the same as
-    % interpolating a nodal h_f, which differs when the density varies horizontally.
-    hf=F.rhow*((Snod-Bnod)*fun)./(rhonod*fun);
-
-    u=unod*fun;
-    v=vnod*fun;
-
-
-
-    % For higher-order elements, C at integration points can become negative even if C is positive at all nodes.
-    % Note: this used to clip at C0=CtrlVar.Czero, which is the additive regularisation in (C+C0),
-    % not a floor on C.  With the default Czero=0 that clip produced (C+C0)^(-1/m-1)=Inf.
-    % C=Cnod*fun;
-    % C(C<C0)=C0;
-    [C,dCeffdC]=SmoothFloor(Cnod*fun,CtrlVar.Cmin,CtrlVar.CminWidth);  % smooth clipping
-
-    m=mnod*fun;
-
-    Psix=Psixnod*fun;
-    Psiy=Psiynod*fun;
-
-    G = HeavisideApprox(kHe(:,min(Iint,end)),h-hf,CtrlVar.Hh0); % This is sometimes also referred to has He in other parts of the code base
-
-    detJw=detJ*MUA.weights(Iint);
-
-    % dcFx=G.*(-1./m).* (C+C0).^(-1./m-1) .*  (u.^2+v.^2 + v0^2).^((1-m)./(2.*m)).*u ;
-    % dcFy=G.*(-1./m).* (C+C0).^(-1./m-1) .*  (u.^2+v.^2 + v0^2).^((1-m)./(2.*m)).*v ;
-
-
-    ducFx=G.*(-1./m).* (C+C0).^(-1./m-1) .* ((1./m-1) .* (u.^2+v.^2 + u0^2).^((1-m)./(2.*m)-1) .*u.*u + (u.^2+v.^2 + u0^2).^((1-m)./(2.*m))  ) ;
-    dvcFx=G.*(-1./m).* (C+C0).^(-1./m-1) .* ((1./m-1) .* (u.^2+v.^2 + u0^2).^((1-m)./(2.*m)-1) .*v.*u  ) ;
-
-    ducFy=G.*(-1./m).* (C+C0).^(-1./m-1) .* ((1./m-1) .* (u.^2+v.^2 + u0^2).^((1-m)./(2.*m)-1) .*u.*v  ) ;
-    dvcFy=G.*(-1./m).* (C+C0).^(-1./m-1) .* ((1./m-1) .* (u.^2+v.^2 + u0^2).^((1-m)./(2.*m)-1) .*v.*v + (u.^2+v.^2 + u0^2).^((1-m)./(2.*m))  ) ;
-
-
-    % one factor of dCeff/dC: these are mixed second derivatives, with exactly one
-    % derivative taken with respect to C and one with respect to u or v
-    l_d2FdudC=(Psix.*ducFx+Psiy.*ducFy).*dCeffdC;
-    l_d2FdvdC=(Psix.*dvcFx+Psiy.*dvcFy).*dCeffdC;
-
-    %% Testing
-    % u_e=sqrt(u.*u + v.*v+u0^2) ;
-    %
-    %
-    % Pi = -((1-m)*log(10))./(m.^2) .* C .* (C+C0).^(-1./m-1) .* u_e.^((1-3.*m)./m) ;
-    % Sigma = -(log(10))./m .* C .* (C+C0).^(-1./m-1) .* u_e.^((1-m)./m) ;
-    %
-    % Ku=G.*((Pi.*u.*u+ Sigma).*Psix  +   Pi.*u.*v        .*Psiy) ;
-    % Kv=G.*( Pi.*u.*v        .*Psix  +  (Pi.*v.*v+Sigma) .*Psiy ) ;
-    % norm(Ku-l_d2FdudC) % is zero
-    % norm(Kv-l_d2FdvdC) % is zero
-
-    %%
-  
-
-    for Inod=1:MUA.nod
-        for Jnod=1:MUA.nod
-
-            Hu(:,Inod,Jnod)=Hu(:,Inod,Jnod) + l_d2FdudC .*fun(Inod) .*fun(Jnod).*detJw;
-            Hv(:,Inod,Jnod)=Hv(:,Inod,Jnod) + l_d2FdvdC .*fun(Inod) .*fun(Jnod).*detJw;
-
+% (5 Dec 2026) compiled kernel, if CtrlVar.InverseMatrixAssembly.CompiledKernel=true (see UaCompiled/InverseKernelCompiled.m)
+UsedCompiled=false ;
+if exist("InverseKernelCompiled","file")==2
+    [ok,X]=InverseKernelCompiled("FCuv",CtrlVar,MUA,{F.h,F.B,F.S,F.rho,F.ub,F.vb,Psi_x,Psi_y,F.C,F.m,kHe,F.rhow}) ;
+    if ok
+        Hu=X{1} ;
+        Hv=X{2} ;
+        UsedCompiled=true ;
+    end
+end
+if ~UsedCompiled
+    Hu=zeros(MUA.Nele,MUA.nod,MUA.nod);
+    Hv=zeros(MUA.Nele,MUA.nod,MUA.nod);
+    
+    for Iint=1:MUA.nip
+    
+        fun=shape_fun(Iint,ndim,MUA.nod,MUA.points) ;
+        % Deriv=MUA.Deriv(:,:,:,Iint);  % Deriv at integration points
+        detJ=MUA.DetJ(:,Iint);
+    
+        h=hnod*fun;
+        % The flotation thickness is evaluated at the integration point, h_f=rho_o (S-B)/rho with S, B and rho interpolated to the
+        % integration point, as in the forward model (uvMatrixAssemblySSTREAM.m), dIdBqGeneral.m, FBuv.m and FBB.m. This is not the same as
+        % interpolating a nodal h_f, which differs when the density varies horizontally.
+        hf=F.rhow*((Snod-Bnod)*fun)./(rhonod*fun);
+    
+        u=unod*fun;
+        v=vnod*fun;
+    
+    
+    
+        % For higher-order elements, C at integration points can become negative even if C is positive at all nodes.
+        % Note: this used to clip at C0=CtrlVar.Czero, which is the additive regularisation in (C+C0),
+        % not a floor on C.  With the default Czero=0 that clip produced (C+C0)^(-1/m-1)=Inf.
+        % C=Cnod*fun;
+        % C(C<C0)=C0;
+        [C,dCeffdC]=SmoothFloor(Cnod*fun,CtrlVar.Cmin,CtrlVar.CminWidth);  % smooth clipping
+    
+        m=mnod*fun;
+    
+        Psix=Psixnod*fun;
+        Psiy=Psiynod*fun;
+    
+        G = HeavisideApprox(kHe(:,min(Iint,end)),h-hf,CtrlVar.Hh0); % This is sometimes also referred to has He in other parts of the code base
+    
+        detJw=detJ*MUA.weights(Iint);
+    
+        % dcFx=G.*(-1./m).* (C+C0).^(-1./m-1) .*  (u.^2+v.^2 + v0^2).^((1-m)./(2.*m)).*u ;
+        % dcFy=G.*(-1./m).* (C+C0).^(-1./m-1) .*  (u.^2+v.^2 + v0^2).^((1-m)./(2.*m)).*v ;
+    
+    
+        ducFx=G.*(-1./m).* (C+C0).^(-1./m-1) .* ((1./m-1) .* (u.^2+v.^2 + u0^2).^((1-m)./(2.*m)-1) .*u.*u + (u.^2+v.^2 + u0^2).^((1-m)./(2.*m))  ) ;
+        dvcFx=G.*(-1./m).* (C+C0).^(-1./m-1) .* ((1./m-1) .* (u.^2+v.^2 + u0^2).^((1-m)./(2.*m)-1) .*v.*u  ) ;
+    
+        ducFy=G.*(-1./m).* (C+C0).^(-1./m-1) .* ((1./m-1) .* (u.^2+v.^2 + u0^2).^((1-m)./(2.*m)-1) .*u.*v  ) ;
+        dvcFy=G.*(-1./m).* (C+C0).^(-1./m-1) .* ((1./m-1) .* (u.^2+v.^2 + u0^2).^((1-m)./(2.*m)-1) .*v.*v + (u.^2+v.^2 + u0^2).^((1-m)./(2.*m))  ) ;
+    
+    
+        % one factor of dCeff/dC: these are mixed second derivatives, with exactly one
+        % derivative taken with respect to C and one with respect to u or v
+        l_d2FdudC=(Psix.*ducFx+Psiy.*ducFy).*dCeffdC;
+        l_d2FdvdC=(Psix.*dvcFx+Psiy.*dvcFy).*dCeffdC;
+    
+        %% Testing
+        % u_e=sqrt(u.*u + v.*v+u0^2) ;
+        %
+        %
+        % Pi = -((1-m)*log(10))./(m.^2) .* C .* (C+C0).^(-1./m-1) .* u_e.^((1-3.*m)./m) ;
+        % Sigma = -(log(10))./m .* C .* (C+C0).^(-1./m-1) .* u_e.^((1-m)./m) ;
+        %
+        % Ku=G.*((Pi.*u.*u+ Sigma).*Psix  +   Pi.*u.*v        .*Psiy) ;
+        % Kv=G.*( Pi.*u.*v        .*Psix  +  (Pi.*v.*v+Sigma) .*Psiy ) ;
+        % norm(Ku-l_d2FdudC) % is zero
+        % norm(Kv-l_d2FdvdC) % is zero
+    
+        %%
+      
+    
+        for Inod=1:MUA.nod
+            for Jnod=1:MUA.nod
+    
+                Hu(:,Inod,Jnod)=Hu(:,Inod,Jnod) + l_d2FdudC .*fun(Inod) .*fun(Jnod).*detJw;
+                Hv(:,Inod,Jnod)=Hv(:,Inod,Jnod) + l_d2FdvdC .*fun(Inod) .*fun(Jnod).*detJw;
+    
+            end
         end
     end
 end
 
-Iind=zeros(MUA.nod*MUA.nod*MUA.Nele,1,'uint32');
-Jind=zeros(MUA.nod*MUA.nod*MUA.Nele,1,'uint32');
-HuVal=zeros(MUA.nod*MUA.nod*MUA.Nele,1);
-HvVal=zeros(MUA.nod*MUA.nod*MUA.Nele,1);
-
-istak=0;
-
-for Inod=1:MUA.nod
-    %istak=0;
-
-    for Jnod=1:MUA.nod
-
-        Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod);
-        Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod);
-        HuVal(istak+1:istak+MUA.Nele)=Hu(:,Inod,Jnod);
-        HvVal(istak+1:istak+MUA.Nele)=Hv(:,Inod,Jnod);
-
-
-        istak=istak+MUA.Nele;
-
-    end
-end
-
-KFCu=sparse(Iind,Jind,HuVal,nNodes,nNodes) ;
-KFCv=sparse(Iind,Jind,HvVal,nNodes,nNodes) ;
+% (5 Dec 2026) assembled with the nodal assembly pattern (AssembleNodalBlock.m) instead of sparse(I,J,V)
+KFCu=AssembleNodalBlock(MUA,Hu,"RowCol") ;
+KFCv=AssembleNodalBlock(MUA,Hv,"RowCol") ;
 
 ln10 = log(10);
 D_C = spdiags(F.C(:)*ln10, 0, nNodes, nNodes);

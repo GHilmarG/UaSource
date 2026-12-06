@@ -102,7 +102,13 @@ if isempty(Settings.InitialTrustRegionRadius)
 end
 
 G=MUA.G ;
-if isfield(MUA,"dG") && ~isempty(MUA.dG)
+% (5 Dec 2026) The preconditioner of the inner CG iteration (and the gradient norms) needs a solve with G at every CG iteration. With
+% CtrlVar.LinearSolver.Type="PARDISO" this is now done with a PARDISO factorisation of G (Cholesky, "spd"), reused for all solves:
+% with the MATLAB decomposition (CHOLMOD) a solve took about 55 ms for a 5 km mesh (about 10% of the time of an inversion).
+if isfield(CtrlVar,"LinearSolver") && CtrlVar.LinearSolver.Type=="PARDISO" && size(G,1)>=CtrlVar.LinearSolver.PARDISO.MinimumSize
+    FacG=UaPardisoSolve("factor",CtrlVar,G,[],"spd") ;
+    Prec=@(r) UaPardisoSolve("solve",FacG,r) ;
+elseif isfield(MUA,"dG") && ~isempty(MUA.dG)
     Prec=@(r) MUA.dG\r ;
 else
     dG=decomposition(G) ;
