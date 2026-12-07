@@ -87,6 +87,10 @@ if isempty(MUA.Deriv)  || anynan(MUA.Deriv)
 end
 
 % vector over all elements for each integration point
+UseAw=isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn ;   % (7 Dec 2026)
+if UseAw
+    AW=BasalFrictionalMeltIntPoints(CtrlVar,MUA,F) ;   % (7 Dec 2026) cached, all integration points
+end
 for Iint=1:MUA.nip
 
 
@@ -131,6 +135,9 @@ for Iint=1:MUA.nip
     dqydy=dvdy.*hint+vint.*dhdy+drhody.*vint.*hint./rhoint;
 
     rhs=aint-dqxdx-dqydy;  % here I have already divided by rho
+    if UseAw   % (7 Dec 2026) basal melt due to frictional heating, as in the uvh assembly
+        rhs=rhs-AW.aw(:,Iint) ;
+    end
 
 
 

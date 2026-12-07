@@ -372,6 +372,28 @@ if CtrlVar.OnlyCalcBasalDragAndEffectiveViscosity
 
 end
 
+% (7 Dec 2026) basal melt due to frictional heating, at the integration points, with its exact derivatives with respect to u, v and h
+% (BasalFrictionalMeltRate.m, from the basal drag above). Melting reduces the mass balance: a = a_s + a_b - a_w. At the old time level
+% a_w is calculated from F0 (velocities and thickness of the previous time step), without derivatives.
+dadu1int=[] ;
+dadv1int=[] ;
+if isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn
+    if Ronly
+        aw1=BasalFrictionalMeltRate(CtrlVar,taux,tauy,[],[],[],[],[],[],uint,vint,rhoint) ;
+    else
+        [aw1,dawdu,dawdv,dawdh]=BasalFrictionalMeltRate(CtrlVar,taux,tauy,dtauxdu,dtauxdv,dtauydu,dtauydv,dtauxdh,dtauydh,uint,vint,rhoint) ;
+        dadu1int=-dawdu ;
+        dadv1int=-dawdv ;
+        dadhint=dadhint-dawdh ;
+    end
+    a1int=a1int-aw1 ;
+    Heint0=0.5+0.5*tanh(kHe.*(h0int-hfint-CtrlVar.Hh0)) ;
+    deltaint0=0.5*kHe.*sech(kHe.*(h0int-hfint-CtrlVar.Hh0)).^2 ;
+    [taux0,tauy0]=BasalDrag(CtrlVar,0,Heint0,deltaint0,h0int,Hint,rhoint,rhow,g,u0int,v0int,Cint,mint,qint,mukint,V0int,uoint,voint,Coint,moint,uaint,vaint,Caint,maint) ;
+    aw0=BasalFrictionalMeltRate(CtrlVar,taux0,tauy0,[],[],[],[],[],[],u0int,v0int,rhoint) ;
+    a0int=a0int-aw0 ;
+end
+
 
 
 %% u=1 ; dt =1 ; l=1 ; tau=1/(u/l+l/(u*dt^2))
@@ -482,7 +504,7 @@ end
     h0barr,h1barr,...
     taux,tauy,dtauxdu,dtauxdv,dtauydu,dtauydv,dtauxdh,dtauydh,...
     Heint,deltaint,rhoint,rhow,uint,vint,u0int,v0int,dint,...
-    hint,h0int,a1int,a0int,dadhint,lambda_h,bpn,dadhnod) ;
+    hint,h0int,a1int,a0int,dadhint,lambda_h,bpn,dadhnod,dadu1int,dadv1int) ;
 
 
 

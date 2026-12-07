@@ -59,6 +59,14 @@ dhdtW=1./full(diag(Meas.dhdtCov)) ;
 dhdtWnod=reshape(dhdtW(MUA.connectivity,1),Nele,nod) ;
 
 Jhh=zeros(Nele,nod,nod) ;      % stored as [Nele , k , i]
+% (7 Dec 2026) basal frictional melt: d hdot/d B_j = -dh/dB_j (S_j+dawdh N_j) + dawdH N_j, with P_j=S_j+dawdh N_j and R_j=dawdH N_j; the Gauss-Newton
+% block is Dh KPP Dh - Dh KPR - KPR' Dh + KRR. The residual-weighted second derivatives of a_w are not included.
+UseAw=isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn ;
+JPR=zeros(Nele,nod,nod) ;
+JRR=zeros(Nele,nod,nod) ;
+if UseAw
+    AW=BasalFrictionalMeltIntPoints(CtrlVar,MUA,F) ;   % (7 Dec 2026) cached, all integration points
+end
 
 for Iint=1:MUA.nip
 
@@ -78,9 +86,17 @@ for Iint=1:MUA.nip
     % S(:,j) is the variation of hdot with respect to the thickness at node j (up to a sign), Nele x nod
     funR=fun.' ;
     S=(Dx+(drhodx./rhoint).*funR).*uint + dudx.*funR + (Dy+(drhody./rhoint).*funR).*vint + dvdy.*funR ;
+    R=zeros(Nele,nod) ;
+    if UseAw
+        dawdh=AW.dawdh(:,Iint) ; dawdH=AW.dawdH(:,Iint) ;
+        S=S+dawdh.*funR ;
+        R=dawdH.*funR ;
+    end
 
     for Inod=1:nod
         Jhh(:,:,Inod)=Jhh(:,:,Inod)+(W.*S(:,Inod)).*S ;
+        JPR(:,:,Inod)=JPR(:,:,Inod)+(W.*R(:,Inod)).*S ;   % [Nele , k (P) , i (R)]
+        JRR(:,:,Inod)=JRR(:,:,Inod)+(W.*R(:,Inod)).*R ;
     end
 
 end
@@ -101,6 +117,11 @@ KJhh=sparse(Iind,Jind,Xval,Nnodes,Nnodes) ;
 
 Dh=spdiags(dhdB(:),0,Nnodes,Nnodes) ;
 KhdotBB=Dh*KJhh*Dh+(~GaussNewton)*spdiags(dhJhdot(:).*d2hdB2(:),0,Nnodes,Nnodes) ;
+if UseAw
+    KPR=AssembleNodalBlock(MUA,JPR,"RowCol") ;   % JPR(e,k,i): row k (P), column i (R)
+    KRR=AssembleNodalBlock(MUA,JRR,"ColRow") ;
+    KhdotBB=KhdotBB-Dh*KPR-KPR.'*Dh+KRR ;
+end
 KhdotBB=(KhdotBB+KhdotBB.')/2 ;
 
 end

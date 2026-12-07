@@ -131,7 +131,14 @@ if contains(CtrlVar.Inverse.Measurements,'-dhdt-','IgnoreCase',true)
         % (5 Dec 2026) compiled kernel, if CtrlVar.InverseMatrixAssembly.CompiledKernel=true (see UaCompiled/InverseKernelCompiled.m)
         UsedCompiled=false ;
         if exist("InverseKernelCompiled","file")==2
-            [ok,X]=InverseKernelCompiled("Jqq",CtrlVar,MUA,{F.h,F.rho,1./full(diag(Meas.dhdtCov)),Area}) ;
+            dawduK=zeros(0,0) ;   % (7 Dec 2026) basal frictional melt: derivatives of a_w at the integration points (cached), empty if off
+            dawdvK=zeros(0,0) ;
+            if isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn
+                AWK=BasalFrictionalMeltIntPoints(CtrlVar,MUA,F) ;
+                dawduK=AWK.dawdu ;
+                dawdvK=AWK.dawdv ;
+            end
+            [ok,X]=InverseKernelCompiled("Jqq",CtrlVar,MUA,{F.h,F.rho,1./full(diag(Meas.dhdtCov)),Area,dawduK,dawdvK}) ;
             if ok
                 d2Jduvduv=AssembleUVBlocks(MUA,X{1},X{2},X{3},permute(X{3},[1 3 2]),false)+d2Jduvduv ;   % J_vu(i,k) = J_uv(k,i)
                 UsedCompiled=true ;
@@ -149,6 +156,10 @@ if contains(CtrlVar.Inverse.Measurements,'-dhdt-','IgnoreCase',true)
             dhdtW=1./full(diag(Meas.dhdtCov));
             dhdtWnod=reshape(dhdtW(MUA.connectivity,1),Nele,nod);
     
+            UseAw=isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn ;
+            if UseAw
+                AW=BasalFrictionalMeltIntPoints(CtrlVar,MUA,F) ;   % (7 Dec 2026) cached, all integration points
+            end
             for Iint=1:MUA.nip
     
                 fun=shape_fun(Iint,ndim,nod,MUA.points) ;
@@ -180,6 +191,11 @@ if contains(CtrlVar.Inverse.Measurements,'-dhdt-','IgnoreCase',true)
                 % Nele x nod
                 Gx=kx.*fun.'+hint.*Dx;
                 Gy=ky.*fun.'+hint.*Dy;
+                if UseAw   % (7 Dec 2026) frictional melt: d hdot/d u_j also contains -d aw/du N_j (BasalFrictionalMeltIntPoint.m)
+                    dawdu=AW.dawdu(:,Iint) ; dawdv=AW.dawdv(:,Iint) ;
+                    Gx=Gx+dawdu.*fun.' ;
+                    Gy=Gy+dawdv.*fun.' ;
+                end
     
                 for Inod=1:nod
     

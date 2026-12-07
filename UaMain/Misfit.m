@@ -71,6 +71,8 @@ nargoutchk(6,7)
 
 
 DAI=[];
+dCIhdot=[] ;   % (7 Dec 2026) explicit derivative of the dh/dt misfit with respect to C (frictional melt), see below
+dHIhdot=[] ;   % (7 Dec 2026) derivative of the dh/dt misfit with respect to the water depth H=S-B at fixed h (frictional melt, inversion for B)
 DBI=[];
 DCI=[];
 dIdp=[] ;
@@ -178,7 +180,7 @@ if is_dhdt_meas
     % $$ \delta_u J_{\dot{h}} $$ and  $$ \delta_v J_{\dot{h}} $$ and
     %
     %
-    [Ihdot,duIhdot,dvIhdot,dhIhdot]=EvaluateJhdotAndDerivatives([],CtrlVar,MUA,F,BCs,Meas);
+    [Ihdot,duIhdot,dvIhdot,dhIhdot,dCIhdot,dHIhdot]=EvaluateJhdotAndDerivatives([],CtrlVar,MUA,F,BCs,Meas);
 
 end
 
@@ -281,6 +283,15 @@ if CtrlVar.Inverse.CalcGradI
                 dIdC_implicit=dIdCq(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y);
 
                 dIdC_explicit=0 ;      % This is the explicit derivative of the misfit term, I, with respect to C. There is no such dependency here
+                % (7 Dec 2026) With the basal melt due to frictional heating (CtrlVar.BasalFrictionalMelt) the modelled dh/dt depends on C directly,
+                % through the basal drag in a_w, so that the dh/dt misfit has an explicit derivative with respect to C (EvaluateJhdotAndDerivatives.m),
+                % here converted to log10(C) as dIdCq.m does for the implicit part.
+                if ~isempty(dCIhdot) && any(dCIhdot)
+                    dIdC_explicit=dCIhdot ;
+                    if contains(lower(CtrlVar.Inverse.InvertFor),'logc')
+                        dIdC_explicit=log(10)*F.C.*dIdC_explicit ;
+                    end
+                end
                 % as the misfit term I is not an explicit function of C, so this equals to zero.
                 % Note, that there is an explicit dependency on C in the regularization term, but this is added elsewhere (in the
                 % Regularisation.m function)
@@ -310,6 +321,10 @@ if CtrlVar.Inverse.CalcGradI
                 [~,dhdB]=dGeometrydB(CtrlVar,F.s,F.S,F.B,F.b,F.rho,F.rhow);
              
                 dIdB_explicit=dhdB.*dhIhdot;  % The Ihdot misfit term includes an explicit dependency on B, which is here accounted for.
+                % (7 Dec 2026) with the basal frictional melt, a_w also depends on B through the water depth H=S-B at fixed h (dH/dB=-1)
+                if ~isempty(dHIhdot)
+                    dIdB_explicit=dIdB_explicit-dHIhdot ;
+                end
 
                 DBI=dIdB_implicit+dIdB_explicit;
             

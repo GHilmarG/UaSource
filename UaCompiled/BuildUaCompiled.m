@@ -133,7 +133,7 @@ function args=InverseKernelArgs(Name,V,RT)
 KH=coder.typeof(0,[Inf 37],[1 1]) ;   % kH at the integration points (Nele x nip), or a scalar
 switch Name
     case "Jqq"
-        args=[repmat({V},1,3), {0,RT}] ;                  % h, rho, w ; Area
+        args=[repmat({V},1,3), {0,KH,KH,RT}] ;            % h, rho, w ; Area ; dawdu, dawdv (Nele x nip, or empty; 7 Dec 2026)
     case "dFuvdA"
         args=[repmat({V},1,5), {RT}] ;                    % h, u, v, A, n
     case "dFuvdC"

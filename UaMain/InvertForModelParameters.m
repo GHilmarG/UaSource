@@ -376,6 +376,12 @@ CtrlVar.Inverse.ResetPersistentVariables=1;
 % (I), can not. However, one can come up with an educated guess for the Hessian of I with respect to C.
 
 CtrlVar.JGH.CalcHessian=false;
+% (7 Dec 2026) With dh/dt data the mass balance is needed. JGH.m calculates it if F.as or F.ab are empty, but without UserVar, which
+% DefineMassBalance.m may need (eg PIG-TWG). It is therefore calculated here, with UserVar, before the first call of JGH.m.
+[~,is_dhdt_meas_MB]=is_uv_dhdt_Meas(CtrlVar) ;
+if is_dhdt_meas_MB && (isempty(F.as) || isempty(F.ab))
+    [UserVar,F]=GetMassBalance(UserVar,CtrlVar,MUA,F) ;
+end
 [J0,dJdp,~,JGHouts,F]=JGH(p0,plb,pub,CtrlVar,MUA,BCs,F,l,Priors,Meas,BCsAdjoint);
 
 CtrlVar.Inverse.ResetPersistentVariables=0;

@@ -6,17 +6,23 @@ function [R,ok,missing]=MakeKernelParamsFlex(CtrlVar)
 
 persistent P
 if isempty(P)
-    Num=["AGlenmin","AGlenminWidth","Cmin","CminWidth","Czero","EpsZero","Hh0","Nzero","SpeedZero","ThickMin","etaZero","kH","theta","dt", ...
+    Num=["AGlenmin","AGlenminWidth","Cmin","CminWidth","Czero","EpsZero","Hh0","Nzero","SpeedZero","ThickMin","etaZero","kH","theta","dt","GroundingLineTransition.lmin", ...   % (7 Dec 2026) lmin: smooth effective pressure in SlidingLawBeta.m
      "LevelSetMethodMassBalanceFeedbackCoeffCubic","LevelSetMethodMassBalanceFeedbackCoeffLin", ...
      "ThicknessPenaltyMassBalanceFeedbackCoeffCubic","ThicknessPenaltyMassBalanceFeedbackCoeffLin","ThicknessPenaltyMassBalanceFeedbackCoeffQuad", ...
      "ThicknessPenaltyMassBalanceFeedbackExponential.K","ThicknessPenaltyMassBalanceFeedbackExponential.l", ...
      "ThicknessPenaltyMassBalanceFeedbackSoftPlus.K","ThicknessPenaltyMassBalanceFeedbackSoftPlus.deltaAbs","ThicknessPenaltyMassBalanceFeedbackSoftPlus.l","ThicknessPenaltyMassBalanceFeedbackSoftPlus.lRel", ...
      "SUPG.beta0","uvh.SUPG.tauMultiplier","Hydrology.gammaw","ThicknessBarrierMassBalanceFeedbackCoeffLog", ...
+     "BasalFrictionalMelt.isOn","BasalFrictionalMelt.LatentHeat","BasalFrictionalMelt.StressToPa","BasalFrictionalMelt.Fraction", ...   % (7 Dec 2026)
      "Enforce_bAboveB","IncludeMelangeModelPhysics","LevelSetMethod","LevelSetMethodAutomaticallyApplyMassBalanceFeedback", ...
      "OnlyCalcBasalDragAndEffectiveViscosity","ResetThicknessToMinThickness","ThicknessBarrier","ThicknessPenalty","ThicknessPenaltyNodal"];
     Chr=["SlidingLaw","ThicknessPenaltyMassBalanceFeedbackFunction","uvh.SUPG.tau"];
     % fields that may be missing in CtrlVar, with the value the code assumes if they are missing
     Opt=struct("ThicknessBarrier",0,"ThicknessBarrierMassBalanceFeedbackCoeffLog",0,"OnlyCalcBasalDragAndEffectiveViscosity",0,"ThicknessPenaltyNodal",0,"Hydrology_gammaw",NaN);
+    % (7 Dec 2026) basal frictional melt: off, with the default parameters, if not in CtrlVar (eg CtrlVar from older restart files)
+    Opt.BasalFrictionalMelt_isOn=0 ;
+    Opt.BasalFrictionalMelt_LatentHeat=3.34e5 ;
+    Opt.BasalFrictionalMelt_StressToPa=1000 ;
+    Opt.BasalFrictionalMelt_Fraction=1 ;
     P.Num=cellfun(@(p) cellstr(split(p,".")).',cellstr(Num),'UniformOutput',false) ; P.NumName=Num ;
     P.Chr=cellfun(@(p) cellstr(split(p,".")).',cellstr(Chr),'UniformOutput',false) ; P.ChrName=Chr ;
     P.Opt=Opt ; P.OptKey=strrep(Num,".","_") ;

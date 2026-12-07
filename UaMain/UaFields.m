@@ -123,7 +123,7 @@ classdef UaFields
 
         % subglacier water
         N=[] ;
-        aw=[];
+        aw=[];   % (7 Dec 2026) basal melt rate due to frictional heating (nodal values, for output), if CtrlVar.BasalFrictionalMelt.isOn; see CalcBasalFrictionalMelt.m
         hw=[];
         phi=[] ;  % also used for phase field fracture
         uw=[];

@@ -35,7 +35,7 @@ nargoutchk(1,1)
 [isA,isB,isC] = isABC(CtrlVar);
 
 [~,is_dhdt_meas]=is_uv_dhdt_Meas(CtrlVar) ;
-if isB && is_dhdt_meas && (nargin<14 || isempty(Meas))
+if (isB || (isC && isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn)) && is_dhdt_meas && (nargin<14 || isempty(Meas))
     error("Hess_qp:MeasNeeded","Hess_qp needs the input Meas when inverting for B with dh/dt measurements.")
 end
 
@@ -52,10 +52,9 @@ KFpq=[KFAu KFAv ; ...
       KFCu KFCv ] ;
 
 % explicit mixed derivative of the dh/dt misfit term, which depends on B through the thickness h=h(B). It adds to the B row of F^{pq}.
-if isB && is_dhdt_meas
-    nA=0 ; if isA ; nA=size(KFAu,1) ; end
-    iB=nA+(1:size(KFBu,1)) ;
-    KFpq(iB,:)=KFpq(iB,:)+JhdotBq(CtrlVar,MUA,F,Meas) ;
+% (7 Dec 2026) data part, as in AssembleHessianBlocks.m (Jpq.m: B rows, and C rows with the basal frictional melt)
+if is_dhdt_meas
+    KFpq=KFpq+Jpq(CtrlVar,MUA,F,Meas) ;
 end
 
 xi=[KdudA KdudB KdudC ;...

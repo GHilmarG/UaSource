@@ -4,6 +4,121 @@
 % 
 % *Change Log* _October 2026_
 %
+% * Compiled Jqq kernel with the basal frictional melt (7 December 2026): JqqKernel.m has two new inputs, dawdu and dawdv, the derivatives
+% of a_w with respect to the integration-point velocities (Nele x nip, from BasalFrictionalMeltIntPoints.m; empty if the frictional melt is
+% off), added to the linearised dh/dt operator as in the vectorised Jqq.m. BuildUaCompiled.m: the corresponding argument types; Jqq.m passes
+% them; CompiledAssemblyCheck.m no longer declines the compiled Jqq kernel with the frictional melt. The Jqq kernels rebuilt.
+% TestUaCompiled.m: testJqqKernelWithFrictionalMelt (compiled against vectorised, three element types, and sensitivity to a_w) replaces
+% testJqqKernelDeclinedWithFrictionalMelt; 143 tests. All compiled inverse kernels are now used with the frictional melt.
+%
+% * Direct-adjoint Hessian and Hessian-vector products with the same blocks; mass balance before the inversion (7 December 2026).
+%   - New Jpq.m: the data part of K_pq (B rows from JhdotBq.m, C rows from JhdotC.m with the basal frictional melt), used by
+%     AssembleHessianBlocks.m, Hess_qp.m and CalcDirectAdjointHessian.m (Gauss-Newton branch), instead of separate JhdotBq.m calls. Jpp.m
+%     now includes the C-C and C-B blocks of the frictional melt (JhdotC.m); their separate addition in AssembleHessianBlocks.m is removed.
+%     JhdotC.m: cached for the last state, C-B block whenever B is inverted for. With this, CalcDirectAdjointHessian.m includes the
+%     frictional melt as the Hessian-vector products do (Gauss-Newton terms; without the residual-weighted second derivatives of a_w).
+%   - TestInverseHessianEndToEnd.m: new check (option CompareHVP, default true): the Hessian-vector products (AssembleHessianBlocks.m,
+%     HessianVectorProduct.m, full Hessian) against the direct-adjoint Hessian, for four random directions; a case passes only if they
+%     agree to 1e-6. Result: agreement to about 1e-15 in all 14 combinations without, and all 6 cases with dh/dt data and with the
+%     frictional melt. Against finite differences, the Hessian with the frictional melt has a relative error of 5.5e-5 (C) and 4.8e-4 (B)
+%     for Fraction=1 (the omitted curvature terms of a_w), against 5e-8 and 1e-6 without.
+%   - InvertForModelParameters.m: with dh/dt data the mass balance is calculated (with UserVar) before the first call of JGH.m if F.as or
+%     F.ab are empty; JGH.m calls GetMassBalance.m without UserVar, which failed for DefineMassBalance.m files that need UserVar.
+%
+% * Basal frictional melt: compiled uvh kernel and cached integration-point values (7 December 2026).
+%   - uvhElementKernel.m: the basal frictional melt, as in the vectorised assembly (a_w at the new time level with its derivatives, at the
+%     old time level from h0, u0, v0; the terms in QuW, QvW and dadhint). MakeKernelParamsFlex.m: the fields BasalFrictionalMelt.isOn,
+%     .LatentHeat, .StressToPa and .Fraction in the kernel parameters (off, with the default values, if missing in CtrlVar). All compiled
+%     kernels rebuilt. CompiledAssemblyCheck.m: the compiled uvh kernel is no longer declined with the frictional melt (Jqq still is).
+%     5 km PIG-TWG mesh: uvh assembly 0.09 s compiled with frictional melt, 0.11 s without, 3.2 s vectorised.
+%   - New BasalFrictionalMeltIntPoints.m: a_w and its derivatives at all integration points, cached for the last state (exact equality of
+%     all inputs). Used by dhdtExplicit.m, EvaluateJhdotAndDerivatives.m, Jqq.m, JhdotC.m, JhdotBq.m and JhdotBB.m, which needed them for
+%     the same state; this reduced the extra cost of the frictional melt in the inverse problem from about 2.7 s to about 1.4 s per
+%     iteration (5 km mesh, about 20 s per iteration). Compiled inverse kernels with the frictional melt (Jqq, JhdotC) not yet done.
+%   - Re-inversion test (5 km PIG-TWG, A and C, velocity and dh/dt data, full Hessian without the curvature terms of a_w): 59 iterations
+%     with a_w (exit on the gradient reduction) against 66 without (exit on stagnation of J); the missing curvature terms do not slow the
+%     convergence. log10 C differs by RMS 0.005 (0.013 on fast grounded ice), J is 1.6 lower with a_w.
+%   - TestUaCompiled.m: testUvhBasalFrictionalMeltCompiled (compiled against vectorised, all sliding laws) and
+%     testJqqKernelDeclinedWithFrictionalMelt replace testBasalFrictionalMeltNotInCompiledKernel; 141 tests.
+%
+% * Basal melt due to frictional heating in the inversion for B with dh/dt data (7 December 2026). a_w depends on B both through h (at
+% fixed s) and through the water depth H=S-B at fixed h (the flotation thickness and the effective pressure).
+%   - BasalFrictionalMeltIntPoint.m: sixth output d aw/d H = -(rhow/rho) d aw/d h for H>0 (the basal drag depends on h and H only through
+%     h-hf there), 0 for H<=0. EvaluateJhdotAndDerivatives.m: sixth output, the derivative of the dh/dt misfit with respect to the nodal
+%     H at fixed h. Misfit.m: dIdB_explicit = dhdB.*dhIhdot - dHIhdot.
+%   - JhdotBq.m, JhdotBB.m: the a_w terms in the Gauss-Newton blocks (through h, scaled by dh/dB, and through H, not scaled), and in the
+%     residual of the residual-weighted term of JhdotBq.m. JhdotC.m: new third output, the C-B block (the dh/dt misfit couples B and C
+%     through a_w), added to K_pp in AssembleHessianBlocks.m. The residual-weighted second derivatives of a_w are not included.
+%   - CtrlVarValidityCheck.m: the inversion for B with dh/dt data and the frictional melt is no longer stopped.
+%   - Tests (TestInverseBasalFrictionalMelt.m): the gradient for B, B and C, A, B and C against finite differences (without the H term the
+%     B gradient fails, error 0.05); the Gauss-Newton blocks for (u,v,B,C) against the bilinear forms of the finite-difference Jacobian of
+%     the residual, with the geometry following B as in the inversion (agreement better than 3e-8).
+%
+% * Basal melt due to frictional heating in the inverse problem (7 December 2026), for the inversion for A and C with dh/dt data
+% (-nodal-integral- dh/dt misfit method): the modelled dh/dt is a - a_w - div(rho v h)/rho, with a_w at the integration points as in the
+% uvh assembly.
+%   - New BasalFrictionalMeltIntPoint.m: a_w and its derivatives with respect to u, v, h and C at an integration point, from F, computed as
+%     in the uvh assembly (smooth floor of C, grounding-line Heaviside with kH from IntegrationPointkH.m, BasalDrag.m, BasalDragdC.m for
+%     d tau/d C). d aw/d C agrees with finite differences to 1e-9 (Weertman, Budd).
+%   - EvaluateJhdotAndDerivatives.m: -a_w in the modelled dh/dt, the additional terms in the derivatives with respect to u, v and h, and
+%     a new fifth output, the explicit derivative with respect to C (a_w depends on C through the basal drag). Error for the -points- and
+%     -blocks- methods while the frictional melt is on. dhdtExplicit.m: -a_w.
+%   - Misfit.m: dIdC_explicit (so far 0) is this explicit derivative, converted to log10(C) as in dIdCq.m.
+%   - Gauss-Newton Hessian: Jqq.m, the a_w term in the linearised dh/dt operator; new JhdotC.m, the blocks of the dh/dt misfit with
+%     respect to C (C-u/v and C-C), added to K_pq and K_pp in AssembleHessianBlocks.m, for both Hessian types (the full Hessian so far
+%     without the residual-weighted second derivatives of a_w). HessianVectorProductSetup.m: JGHouts.dIdp is not passed on to FCC.m
+%     while the frictional melt is on, as it then contains the explicit C part. The compiled Jqq kernel is declined
+%     (CompiledAssemblyCheck.m).
+%   - CtrlVarValidityCheck.m: error for the inversion for B with dh/dt data and the frictional melt (not yet implemented: a_w then also
+%     depends on B directly, through the flotation thickness).
+%   - Tests: new UaMain/Tests/TestInverseBasalFrictionalMelt.m: the gradient against finite differences for A, C and A and C with dh/dt
+%     data (through TestInverseHessianEndToEnd.m, new options BasalFrictionalMelt and BasalFrictionalMeltFraction; without the explicit C
+%     term the C gradient fails), and the Gauss-Newton blocks against the bilinear forms of the finite-difference Jacobian of the
+%     residual (agreement 1e-10). With the frictional melt off, all previous tests are unchanged. The direct-adjoint Hessian
+%     (CalcDirectAdjointHessian.m) does not include a_w.
+%
+% * Zeroth-order effective pressure made smooth at flotation (7 December 2026): SlidingLawBeta.m (EffectivePressureN0), EffectivePressure.m
+% (case N0), MakeKernelParamsFlex.m.
+%   - N = rho g S_k(h-hf) + Nzero with S_k(x) = max(x,0) + log(1+exp(-2k|x|))/(2k), k=1/CtrlVar.GroundingLineTransition.lmin, so that
+%     dN/dh = rho g HeavisideApprox(k,h-hf,0), the smooth step function used elsewhere. Previously N = rho g max(h-hf,0) + Nzero, with
+%     dN/dh jumping from 0 to rho g at flotation: for the sliding laws using N (Budd, Coulomb, Tsai, Cornford, Umbi) the Jacobian of
+%     the uv and uvh systems was discontinuous in h at flotation, and the basal melt due to frictional heating had a kink (Taylor test of
+%     the uvh Jacobian: order 1.73 instead of 2 for the Coulomb law, 1.95 for Tsai; now 2.00). N changes by at most rho g log(2) lmin/2
+%     (about 3 kPa for lmin=1 m), and only within a few lmin of flotation. Weertman and Joughin do not use N and are unchanged.
+%   - MakeKernelParamsFlex.m: GroundingLineTransition.lmin added to the run-time parameters of the compiled kernels (needed by
+%     SlidingLawBeta.m). All compiled kernels rebuilt (the uv, uvh and inverse kernel dFuvdC use SlidingLawBeta.m).
+%   - Convergence with a retreating grounding line (synthetic state, 20 steps, ocean surface raised by 2 m per step, about 40 nodes
+%     crossing flotation): Budd 97 instead of 111 Newton iterations, Coulomb unchanged (170); no stagnations or rescues in either case.
+%     New test class UaMain/Tests/TestGroundingLineRetreat.m (slow, about 2 minutes; not part of TestUaCompiled).
+%   - TestUaCompiled.m: testEffectivePressureSmooth; the threshold in testUvhJacobianBasalFrictionalMelt back to order 1.8.
+%
+% * Output of the basal melt due to frictional heating (7 December 2026): new CalcBasalFrictionalMelt.m sets F.aw to the nodal values of
+% the melt rate (from the nodal basal traction, CalcBasalTraction.m, and the same formula as in the uvh assembly) if
+% CtrlVar.BasalFrictionalMelt.isOn, and to [] otherwise; called in Ua2D.m before the outputs are created (all calls of
+% CreateOutputs), so that F.aw is available in DefineOutputs.m and the results files. F.aw is for plotting and diagnostics; the solver
+% uses the values at the integration points. UaFields.m: the existing (so far unused) property aw is used for this and documented.
+% TestUaCompiled.m: testBasalFrictionalMeltOutput.
+%
+% * Tests (7 December 2026): SyntheticUvhState, the synthetic uv/uvh state of TestUaCompiled.m, moved from a local function into its own
+% file UaCompiled/Tests/SyntheticUvhState.m, so that other test classes can use it.
+%
+% * Basal melt due to frictional heating, computed internally (7 December 2026): CtrlVar.BasalFrictionalMelt (new; isOn default false,
+% LatentHeat=3.34e5 J/kg, StressToPa=1000, Fraction=1), new BasalFrictionalMeltRate.m, uvhAssemblyIntPointImplicitSUPG_v2.m,
+% uvhNodalLoopSSTREAM_v2.m, CompiledAssemblyCheck.m, CtrlVarValidityCheck.m, Ua2D_DefaultParameters.m.
+%   - a_w = Fraction*StressToPa*(tau_bx u + tau_by v)/(rho LatentHeat) is evaluated at the integration points of the uvh assembly from the
+%     current velocities and the basal drag of BasalDrag.m (any sliding law), and enters the mass balance as a = a_s + a_b - a_w, at the
+%     new time level with its exact derivatives with respect to u, v and h (from the derivatives of the basal drag, which BasalDrag.m
+%     already provides), so that the uvh Jacobian gets the new contributions to the h-u and h-v blocks (uvhNodalLoopSSTREAM_v2.m, new
+%     optional inputs dadu1int, dadv1int) and to the h-h block; at the old time level from F0. Users no longer need to (and should not)
+%     add this term in DefineMassBalance.m, where its dependence on u, v and h could not enter the Jacobian.
+%   - So far only in the vectorised uvh assembly: the compiled uvh kernel is declined while it is switched on (CompiledAssemblyCheck.m),
+%     and CtrlVarValidityCheck.m stops with an error for time integrations other than -uvh- (the h-only solver does not include it
+%     yet). Not yet in the inverse problem. No nodal output field yet (F.aw).
+%   - Tests (TestUaCompiled.m): testUvhJacobianBasalFrictionalMelt, for all seven sliding laws: the thickness rows of the uvh Jacobian are
+%     second order with respect to u, v and h (at least 1.5 required: for the Coulomb law the order in the h direction is about 1.7,
+%     because the zeroth-order effective pressure N=rho g max(h-hf,0)+Nzero has a kink at flotation), and first order (1.0) with the
+%     derivatives removed; testBasalFrictionalMeltNotInCompiledKernel. All 132 tests pass.
+%
 % * Reduction of the time step after a uvh solve accepted after stagnating (6 December 2026): SSTREAM_TransientImplicit.m,
 % AdaptiveTimeSteppingIterationBased.m, AdaptiveTimeSteppingWithErrorEstimate.m, UaRunInfo.m, Ua2D_DefaultParameters.m.
 %   - When a uvh solve stagnates but rForce is below the acceptable tolerances, the solution is accepted as before, and its rForce is now

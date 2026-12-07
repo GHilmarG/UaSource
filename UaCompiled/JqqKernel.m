@@ -1,4 +1,4 @@
-function Xmat=JqqKernel(MUA,Deriv,DetJ,conn,hv,rhov,wv,Area,R) %#ok<INUSD>
+function Xmat=JqqKernel(MUA,Deriv,DetJ,conn,hv,rhov,wv,Area,dawdu,dawdv,R) %#ok<INUSD>
 
 %% Element kernel of the dh/dt misfit part of Jqq.m (nodal-integral method), compiled with MATLAB Coder (5 Dec 2026); see README.md in this folder
 %
@@ -18,6 +18,8 @@ function Xmat=JqqKernel(MUA,Deriv,DetJ,conn,hv,rhov,wv,Area,R) %#ok<INUSD>
 
 % wv: the nodal weights of the dh/dt misfit, 1./diag(Meas.dhdtCov); Area: MUA.Area. R is not used, but kept so that all inverse
 % kernels have the same inputs around the nodal vectors.
+% dawdu, dawdv (7 Dec 2026): Nele x nip, the derivatives of the basal frictional melt a_w with respect to the integration-point velocities
+% (BasalFrictionalMeltIntPoints.m), added to the linearised dh/dt operator as in the vectorised Jqq.m; empty if the frictional melt is off.
 
 Nele=MUA.Nele ; nod=MUA.nod ; nip=MUA.nip ; ndim=2 ;
 assert(nod<=10) ; assert(nip<=37) ;
@@ -27,6 +29,7 @@ for Iint=1:nip
     N(:,Iint)=shape_fun(Iint,ndim,nod,MUA.points) ;
 end
 weights=MUA.weights ;
+UseAw=~isempty(dawdu) ;   % (7 Dec 2026)
 
 Xmat=coder.nullcopy(zeros(3*nod*nod,Nele)) ;   % [juu(:) ; jvv(:) ; juv(:)], j(Knod,Inod) = Juu(e,Knod,Inod) of Jqq.m (column Knod, row Inod)
 
@@ -47,6 +50,10 @@ parfor e=1:Nele
         W=detJw*wint/Area ;
         Gx=kx*funR+hint*Dx ;
         Gy=ky*funR+hint*Dy ;
+        if UseAw   % (7 Dec 2026) basal frictional melt: d hdot/d u_j also contains -dawdu N_j
+            Gx=Gx+dawdu(e,Iint)*funR ;
+            Gy=Gy+dawdv(e,Iint)*funR ;
+        end
         for Inod=1:nod
             WGx=W*Gx(Inod) ;
             WGy=W*Gy(Inod) ;

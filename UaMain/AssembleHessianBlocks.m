@@ -124,12 +124,12 @@ if Type=="-full-"
 else
     Kpq=sparse(Np,2*N) ;
 end
-if isB && is_dhdt_meas
-    iB=isA*N+(1:N) ;
-    Kpq(iB,:)=Kpq(iB,:)+JhdotBq(CtrlVar,MUA,F,Meas,Type=="-GN-") ;
-end
+% (7 Dec 2026) data part (dh/dt misfit), shared with Hess_qp.m and CalcDirectAdjointHessian.m (Jpq.m: B rows, and C rows with the
+% basal frictional melt)
+Kpq=Kpq+Jpq(CtrlVar,MUA,F,Meas,Type=="-GN-") ;
 
 %% K_pp
+% (7 Dec 2026) Jpp.m includes the C-C and C-B blocks of the basal frictional melt (JhdotC.m)
 Kpp=Jpp(CtrlVar,MUA,F,Meas,Type=="-GN-") ;   % (18 Nov 2026) Gauss-Newton: without the residual term of the dh/dt misfit (JhdotBB.m)
 if Type=="-full-"
     % (5 Dec 2026) The A and C parts of the misfit gradient dIdp (JGHouts.dIdp, passed by HessianVectorProductSetup.m) are passed on to

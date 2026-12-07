@@ -79,5 +79,23 @@ if isB && is_dhdt_meas
 
 end
 
+% (7 Dec 2026) basal melt due to frictional heating: the dh/dt misfit depends directly on C (and B), Gauss-Newton blocks from JhdotC.m
+[~,~,isC]=isABC(CtrlVar) ;
+if isC && is_dhdt_meas && isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn
+    if nargin<4 || isempty(F) || isempty(Meas)
+        error("Jpp:FandMeasNeeded","Jpp needs the inputs F and Meas with dh/dt measurements and the basal frictional melt.")
+    end
+    nA=0 ; if isA ; nA=size(QA,1) ; end
+    nB=0 ; if isB ; nB=size(QB,1) ; end
+    iC=nA+nB+(1:size(QC,1)) ;
+    [~,KCC,KCB]=JhdotC(CtrlVar,MUA,F,Meas) ;
+    KJpp(iC,iC)=KJpp(iC,iC)+KCC ;
+    if isB
+        iB=nA+(1:nB) ;
+        KJpp(iC,iB)=KJpp(iC,iB)+KCB ;
+        KJpp(iB,iC)=KJpp(iB,iC)+KCB.' ;
+    end
+end
+
 
 end

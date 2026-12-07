@@ -161,6 +161,10 @@ arguments
     Options.Verbose (1,1) logical = true
     Options.lGLVariation (1,1) double = NaN     % (2 Nov 2026) if given, a smooth, frozen nodal transition length F.lGL, from lmin to lmin+lGLVariation (m), is used
     Options.lmin (1,1) double = NaN             % (2 Nov 2026) transition length of the grounding-line mask of the synthetic problem (m): NaN keeps the default (1)
+    Options.BasalFrictionalMelt (1,1) logical = false   % (7 Dec 2026) basal melt due to frictional heating in the synthetic problem (the direct-adjoint
+                                                        % Hessian, CalcDirectAdjointHessian.m, does not include it, so only the gradient test is meaningful then)
+    Options.BasalFrictionalMeltFraction (1,1) double = 100   % enlarged, so that its contribution is well above the finite-difference error
+    Options.CompareHVP (1,1) logical = true   % (7 Dec 2026) compare the direct-adjoint Hessian with the Hessian-vector products (AssembleHessianBlocks.m)
 end
 
 tStart=tic ;
@@ -404,6 +408,22 @@ H=full(H) ;
 Symmetry=norm(H-H.',"fro")/norm(H,"fro") ;
 IsFinite=all(isfinite(H(:))) ;
 
+%% (7 Dec 2026) Comparison with the Hessian-vector products used by the Hessian-vector based optimiser (AssembleHessianBlocks.m,
+% HessianVectorProduct.m, full Hessian): both must give the same Hessian, as they use the same blocks (Jqq, Fqq, Jpp, Fpp, Jpq, ...)
+HVPError=NaN ;
+if Options.CompareHVP
+    evalc('Blocks=AssembleHessianBlocks(CtrlVar,MUA,Fb,BCs,lb,[],Meas,BCsAdjoint,Px,Py,"-full-") ;') ;
+    rs=rng ;
+    rng(11) ;
+    V=randn(nP,4) ;
+    rng(rs) ;
+    HV=zeros(nP,4) ;
+    for kV=1:4
+        HV(:,kV)=HessianVectorProduct(Blocks,V(:,kV)) ;
+    end
+    HVPError=max(vecnorm(HV-H*V)./vecnorm(H*V)) ;
+end
+
 %% Comparison with finite differences of the adjoint gradient, for pure directions
 
 nS=Options.NumSteps ;
@@ -461,7 +481,7 @@ GradErrorCoarse=GradErrors(:,1) ;
 GradOrder=log2(GradErrorCoarse./GradErrorFine)/max(nS-1,1) ;
 GradPassed=all(GradErrorFine(Active)<Tol & (GradErrorFine(Active)<GradErrorCoarse(Active) | GradErrorCoarse(Active)<Tol/10)) ;
 
-Passed=HessianPassed && GradPassed ;
+Passed=HessianPassed && GradPassed  && (isnan(HVPError) || HVPError<1e-6) ;   % (7 Dec 2026) and the HVP agrees with the direct-adjoint Hessian
 
 %% Mutation checks
 
@@ -471,7 +491,7 @@ else
     Mutations=struct("Name",{},"Share",{},"MaxError",{},"Detected",{}) ;
 end
 
-Case=struct("InvertFor",InvertFor,"Measurements",Measurements,"Passed",Passed,...
+Case=struct("InvertFor",InvertFor,"HVPError",HVPError,"Measurements",Measurements,"Passed",Passed,...
     "Errors",Errors,"ErrorFine",ErrorFine,"ErrorCoarse",ErrorCoarse,"Order",Order,"Steps",Steps,"Active",Active,...
     "GradErrors",GradErrors,"GradErrorFine",GradErrorFine,"GradOrder",GradOrder,"GradPassed",GradPassed,"HessianPassed",HessianPassed,...
     "NThinIce",NThinIce,...
@@ -761,6 +781,10 @@ F.dubdt=zeros(N,1) ; F.dvbdt=zeros(N,1) ; F.duddt=zeros(N,1) ; F.dvddt=zeros(N,1
 BCs=BoundaryConditions ;
 l=UaLagrangeVariables ;
 
+if Options.BasalFrictionalMelt   % (7 Dec 2026)
+    CtrlVar.BasalFrictionalMelt.isOn=true ;
+    CtrlVar.BasalFrictionalMelt.Fraction=Options.BasalFrictionalMeltFraction ;
+end
 end
 
 
@@ -812,6 +836,9 @@ end
 fprintf("\n")
 
 fprintf("   symmetry of H: %.1e,  finite: %i\n",Case.Symmetry,Case.IsFinite)
+if isfield(Case,"HVPError") && ~isnan(Case.HVPError)
+    fprintf("   Hessian-vector products (AssembleHessianBlocks.m) against the direct-adjoint Hessian: %.1e\n",Case.HVPError)
+end
 
 if ~isempty(Case.Mutations)
 

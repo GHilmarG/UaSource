@@ -4,7 +4,7 @@
 
 
 
-function [Jhdot,duJhdot,dvJhdot,dhJhdot]=EvaluateJhdotAndDerivatives(UserVar,CtrlVar,MUA,F,BCs,Meas)
+function [Jhdot,duJhdot,dvJhdot,dhJhdot,dCJhdot,dHJhdot]=EvaluateJhdotAndDerivatives(UserVar,CtrlVar,MUA,F,BCs,Meas)
 
 %%  Provides cost function and derivatives with respect to $u$, $v$, and $h$, of the cost function term involving $\dot{h}$
 %
@@ -82,8 +82,20 @@ function [Jhdot,duJhdot,dvJhdot,dhJhdot]=EvaluateJhdotAndDerivatives(UserVar,Ctr
 %
 % In these formulations the modelled dh/dt is brought to the data: evaluated at the measurement locations, or averaged over the blocks
 % of the measurements. Errors are treated as uncorrelated, and there is no normalisation with the area of the domain.
+% (7 Dec 2026) basal melt due to frictional heating (CtrlVar.BasalFrictionalMelt): the modelled dh/dt is a - a_w - div(rho v h)/rho, with
+% a_w evaluated at the integration points as in the uvh assembly (BasalFrictionalMeltIntPoint.m). a_w depends on u, v, h and C, which gives
+% additional terms in the derivatives with respect to u, v and h, and an explicit derivative with respect to C (fifth output, dCJhdot,
+% with respect to the nodal C; zero if not used). So far only for the -nodal-integral- method.
+UseAw=isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn ;
+NeedC=nargout>4 ;
+NeedH=nargout>5 ;   % (7 Dec 2026) derivative with respect to the nodal water depth H=S-B at fixed h (inversion for B)
+if UseAw && dhdtMisfitMethod(CtrlVar)~="-nodal-integral-"
+    error("EvaluateJhdotAndDerivatives:BasalFrictionalMelt","CtrlVar.BasalFrictionalMelt.isOn=true is so far only implemented for the dh/dt misfit method -nodal-integral- (here %s).",dhdtMisfitMethod(CtrlVar))
+end
 if dhdtMisfitMethod(CtrlVar)~="-nodal-integral-"
     [Jhdot,duJhdot,dvJhdot,dhJhdot]=dhdtObservationMisfit(CtrlVar,MUA,F,Meas);
+    dCJhdot=zeros(MUA.Nnodes,1) ;
+    dHJhdot=zeros(MUA.Nnodes,1) ;
     return
 end
 
@@ -108,6 +120,11 @@ JhdotIntSum=zeros(MUA.Nele,1);
 duJhdotIntSum=zeros(MUA.Nele,MUA.nod);
 dvJhdotIntSum=zeros(MUA.Nele,MUA.nod);
 dhJhdotIntSum=zeros(MUA.Nele,MUA.nod);
+dCJhdotIntSum=zeros(MUA.Nele,MUA.nod);
+dHJhdotIntSum=zeros(MUA.Nele,MUA.nod);
+if UseAw
+    AW=BasalFrictionalMeltIntPoints(CtrlVar,MUA,F) ;   % (7 Dec 2026) cached, all integration points
+end
 
 Area=TriAreaTotalFE(MUA.coordinates,MUA.connectivity);
 % Weights w=1/dhdtErr^2 are defined at the nodes and interpolated to the integration points. This is the same discretisation
@@ -166,6 +183,14 @@ for Iint=1:MUA.nip
    %     hdot=dhdtnod*fun;
    % else
         hdot=aint-(rhoint.*dhdx.*uint+rhoint.*hint.*dudx+drhodx.*hint.*uint+rhoint.*dhdy.*vint+rhoint.*hint.*dvdy+drhody.*hint.*vint)./rhoint ;
+        if UseAw   % (7 Dec 2026) frictional melt
+            if NeedC || NeedH
+                aw=AW.aw(:,Iint) ; dawdu=AW.dawdu(:,Iint) ; dawdv=AW.dawdv(:,Iint) ; dawdh=AW.dawdh(:,Iint) ; dawdC=AW.dawdC(:,Iint) ; dawdH=AW.dawdH(:,Iint) ;
+            else
+                aw=AW.aw(:,Iint) ; dawdu=AW.dawdu(:,Iint) ; dawdv=AW.dawdv(:,Iint) ; dawdh=AW.dawdh(:,Iint) ;
+            end
+            hdot=hdot-aw ;
+        end
     % end
 
 
@@ -201,6 +226,15 @@ for Iint=1:MUA.nip
 
         
         
+        if UseAw   % (7 Dec 2026) d hdot/d u_j etc. also contain -d aw/du N_j
+            duJhdotInt=duJhdotInt-hdotWInt.*r.*dawdu*fun(Inod).*detJw/Area ;
+            dvJhdotInt=dvJhdotInt-hdotWInt.*r.*dawdv*fun(Inod).*detJw/Area ;
+            dhJhdotInt=dhJhdotInt-hdotWInt.*r.*dawdh*fun(Inod).*detJw/Area ;
+            if NeedC
+                dCJhdotIntSum(:,Inod)=dCJhdotIntSum(:,Inod)-hdotWInt.*r.*dawdC*fun(Inod).*detJw/Area ;
+                dHJhdotIntSum(:,Inod)=dHJhdotIntSum(:,Inod)-hdotWInt.*r.*dawdH*fun(Inod).*detJw/Area ;
+            end
+        end
         duJhdotIntSum(:,Inod)=duJhdotIntSum(:,Inod)+duJhdotInt;
         dvJhdotIntSum(:,Inod)=dvJhdotIntSum(:,Inod)+dvJhdotInt;
         dhJhdotIntSum(:,Inod)=dhJhdotIntSum(:,Inod)+dhJhdotInt;
@@ -228,6 +262,20 @@ end
 duJhdot=full(duJhdot);
 dvJhdot=full(dvJhdot);
 dhJhdot=full(dhJhdot);
+
+% (7 Dec 2026) explicit derivative with respect to the nodal C (frictional melt)
+dCJhdot=zeros(neq,1) ;
+if UseAw && NeedC
+    for Inod=1:MUA.nod
+        dCJhdot=dCJhdot+full(sparse(MUA.connectivity(:,Inod),ones(MUA.Nele,1),dCJhdotIntSum(:,Inod),neq,1)) ;
+    end
+end
+dHJhdot=zeros(neq,1) ;
+if UseAw && NeedH
+    for Inod=1:MUA.nod
+        dHJhdot=dHJhdot+full(sparse(MUA.connectivity(:,Inod),ones(MUA.Nele,1),dHJhdotIntSum(:,Inod),neq,1)) ;
+    end
+end
 
 
 %% If F.dhdt is available this should give (approx) the same answer

@@ -854,4 +854,16 @@ if isfield(CtrlVar,'MinNumberOfNewlyIntroducedActiveThicknessConstraints')
         'The field CtrlVar.MinNumberOfNewlyIntroducedActiveThicknessConstraints is no longer used (removed 9 Oct 2026). Small updates of the active set are no longer discarded.')
 end
 
+
+%% (7 Dec 2026) basal melt due to frictional heating: so far only in the uvh solver
+if isfield(CtrlVar,"BasalFrictionalMelt") && isfield(CtrlVar.BasalFrictionalMelt,"isOn") && CtrlVar.BasalFrictionalMelt.isOn
+    if ~contains(CtrlVar.ForwardTimeIntegration,"-uvh-")
+        error("CtrlVarValidityCheck:BasalFrictionalMelt","CtrlVar.BasalFrictionalMelt.isOn=true is so far only implemented for CtrlVar.ForwardTimeIntegration=""-uvh-"" (here ""%s""). Without this check the frictional melt would be ignored.",CtrlVar.ForwardTimeIntegration)
+    end
+    if CtrlVar.BasalFrictionalMelt.LatentHeat<=0 || CtrlVar.BasalFrictionalMelt.StressToPa<=0 || CtrlVar.BasalFrictionalMelt.Fraction<0
+        error("CtrlVarValidityCheck:BasalFrictionalMelt","CtrlVar.BasalFrictionalMelt: LatentHeat and StressToPa must be positive, and Fraction non-negative.")
+    end
+    % (7 Dec 2026) inverse problem: implemented for the inversion for A, B and C with dh/dt data (-nodal-integral- method; the other
+    % methods stop in EvaluateJhdotAndDerivatives.m)
+end
 end
