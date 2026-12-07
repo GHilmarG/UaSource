@@ -331,6 +331,11 @@ while true
      
         if uvhResidualsCriteria(CtrlVar,rForce,rWork,iteration,true,rForceFloor)   % (8 Oct 2026) accepted if below the acceptable tolerances (incl. round-off floor)
             RunInfo.Forward.uvhConverged=1;
+            % (6 Dec 2026) recorded for the adaptive time stepping, which reduces the time step after a solve accepted after stagnating
+            % (CtrlVar.ATSReduceTimeStepAfterAcceptedStagnation; AdaptiveTimeSteppingIterationBased.m)
+            if CtrlVar.CurrentRunStepNumber>=1
+                RunInfo.Forward.uvhStagnatedAccepted(CtrlVar.CurrentRunStepNumber)=rForce ;
+            end
             if CtrlVar.InfoLevelNonLinIt>=1
                 fprintf(' SSTREAM(uvh) (time|dt)=(%g|%g): Backtracking stagnated, but rForce=%-g is below the acceptable tolerances (round-off floor %-g). Solution accepted. \n',CtrlVar.time,CtrlVar.dt,rForce,rForceFloor)
             end
@@ -359,6 +364,11 @@ while true
         RunInfo.Forward.uvhrForce=rForce ;
         if uvhResidualsCriteria(CtrlVar,rForce,rWork,iteration,true,rForceFloor)   % (8 Oct 2026) accepted if below the acceptable tolerances (incl. round-off floor)
             RunInfo.Forward.uvhConverged=true;
+            % (6 Dec 2026) recorded for the adaptive time stepping, which reduces the time step after a solve accepted after stagnating
+            % (CtrlVar.ATSReduceTimeStepAfterAcceptedStagnation; AdaptiveTimeSteppingIterationBased.m)
+            if CtrlVar.CurrentRunStepNumber>=1
+                RunInfo.Forward.uvhStagnatedAccepted(CtrlVar.CurrentRunStepNumber)=rForce ;
+            end
             if CtrlVar.InfoLevelNonLinIt>=1
                 fprintf(' SSTREAM(uvh) (time|dt)=(%g|%g): Stagnated, but rForce=%-g is below the acceptable tolerances (round-off floor %-g). Solution accepted. \n',CtrlVar.time,CtrlVar.dt,rForce,rForceFloor)
             end

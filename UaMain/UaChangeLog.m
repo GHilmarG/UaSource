@@ -4,6 +4,20 @@
 % 
 % *Change Log* _October 2026_
 %
+% * Reduction of the time step after a uvh solve accepted after stagnating (6 December 2026): SSTREAM_TransientImplicit.m,
+% AdaptiveTimeSteppingIterationBased.m, AdaptiveTimeSteppingWithErrorEstimate.m, UaRunInfo.m, Ua2D_DefaultParameters.m.
+%   - When a uvh solve stagnates but rForce is below the acceptable tolerances, the solution is accepted as before, and its rForce is now
+%     recorded in the new per-step array RunInfo.Forward.uvhStagnatedAccepted(CtrlVar.CurrentRunStepNumber) (NaN otherwise; listed in
+%     UaRunInfo.StepArrayFields, so created, extended and made consistent automatically, also for older restart files).
+%   - The adaptive time stepping (both methods) reduces the time step by CtrlVar.ATStimeStepFactorDownAfterAcceptedStagnation (new,
+%     default 2) in the following step if CtrlVar.ATSReduceTimeStepAfterAcceptedStagnation (new, default true) and
+%     RunInfo.Forward.uvhStagnatedAccepted of the last step is positive, and resets its counter so that the time step is not increased
+%     again immediately. Previously such steps (20 or more, but fewer than 25, non-linear iterations each) repeated at the same time
+%     step, while a moderately smaller time step usually converges to the desired tolerance (PIG-TWG 2.5 km m=7: dt=5 stagnated at
+%     rForce 2.5e-12, dt=1.25 converged to 1.2e-16).
+%   - New test class UaMain/Tests/TestAdaptiveTimeStepping.m (10 tests, both methods: no change without an accepted stagnation, halving
+%     after one, no change with the option off, with a zero instead of NaN, or with an accepted stagnation only before the last step).
+%
 % * Compiled kernels for the blocks of the Hessian of the inverse problem (5 December 2026, "stage B"): JqqKernel.m, dFuvdAKernel.m,
 % dFuvdCKernel.m, FqqKernel.m, FAAKernel.m, FCCKernel.m, FAuvKernel.m, FCuvKernel.m (UaCompiled), each the element loop of the
 % corresponding vectorised function (Jqq.m: the dh/dt part with the nodal-integral method) written for one element, parallel over

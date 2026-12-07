@@ -199,7 +199,9 @@ classdef (ConstructOnLoad) UaRunInfo < matlab.mixin.CustomElementSerialization
             % per level-set solve (LSFields and LSStringFields, in RunInfo.LevelSet). All arrays of a group have the same length.
             % When adding a new array that is indexed by the run-step number (CtrlVar.CurrentRunStepNumber), add it here: it is then
             % created, extended and made consistent in older UaRunInfo objects automatically.
-            FwdFields=["time","dt","uvIterations","uvResidual","uvBackTrackSteps","uv2hIterations","uvhIterations","uvhResidual","uvhBackTrackSteps","GLCourantMedian","GLCourantP90","GLCourantMax","uvhActiveSetIterations","uvhActiveSetCyclical","uvhActiveSetConstraints","hActiveSetIterations","hActiveSetCyclical","hActiveSetConstraints","hIterations","hResidual","hBackTrackSteps","ThicknessConstraintsMassAdded","ThicknessConstraintsMassRemoved"] ;
+            % (6 Dec 2026) uvhStagnatedAccepted: rForce of a uvh solve accepted after stagnating (SSTREAM_TransientImplicit.m), NaN otherwise;
+            % read by the adaptive time stepping, which then reduces the time step.
+            FwdFields=["time","dt","uvIterations","uvResidual","uvBackTrackSteps","uv2hIterations","uvhIterations","uvhResidual","uvhBackTrackSteps","GLCourantMedian","GLCourantP90","GLCourantMax","uvhActiveSetIterations","uvhActiveSetCyclical","uvhActiveSetConstraints","hActiveSetIterations","hActiveSetCyclical","hActiveSetConstraints","hIterations","hResidual","hBackTrackSteps","ThicknessConstraintsMassAdded","ThicknessConstraintsMassRemoved","uvhStagnatedAccepted"] ;
             LSFields=["time","Iterations","Residual","BackTrackSteps"] ;
             LSStringFields="Phase" ;
         end

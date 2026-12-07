@@ -2372,18 +2372,20 @@ CtrlVar.LevelSetPhase="" ;
 % the active-set method.
 %
 
+% (7 Dec 2026): New default for "getting rid" of the ice downstream of the calving front it to use the thickness constraints
+% (active-set method) alone. Previously, it was using both the thickness constraints and automatically apply mass balance feedback
+% as well. The new default is conceptually simpler and numerically robust. 
+
+CtrlVar.LevelSetMethodThicknessConstraints=true;           % 1) This uses the active-set method, done as a part of the active set approach.
+                                                           % Note: For this be used one must also set  CtrlVar.ThicknessConstraints=1  
 
 
-CtrlVar.LevelSetMethodThicknessConstraints=1;           % 1) This uses the active-set method, done as a part of the active set approach.
-                                                        % Note: For this be used one must also set  CtrlVar.ThicknessConstraints=1  
-
-
-CtrlVar.LevelSetMethodAutomaticallyApplyMassBalanceFeedback=1; % 2) Here an additional mass-balance term, ab,  on the form:
+CtrlVar.LevelSetMethodAutomaticallyApplyMassBalanceFeedback=false; % 2) Here an additional mass-balance term, ab,  on the form:
                                                                %         ab =  a1*(h-hmin)+a3*(hint-hmin).^3)
                                                                % is added. This is quite similar to the "penalty method", 
                                                                % but the thickness  penalty method does not have to be activated as
                                                                % well (ie no need to set  CtrlVar.ThicknessPenalty=1;  as well).
-CtrlVar.LevelSetMethodMassBalanceFeedbackCoeffLin=-1;          % a1 in the above equation for ab. Has units of inverse time. By increasing (greater negative) the value, 
+CtrlVar.LevelSetMethodMassBalanceFeedbackCoeffLin=-1;          % a1 in the above equation for ab. By increasing (greater negative) the value, 
                                                                % the time it takes to melt the ice downstream of the calving front is reduced.
                                                                % Experience from modeling Greenland and Antarctica (using units
                                                                % year and meters) suggest using -10 as a value, ie the default
@@ -2773,6 +2775,9 @@ CtrlVar.ATSdtMin=1e-6           ;   % minimum time step size (ie dt) set by the 
 CtrlVar.ATStimeStepFactorUp=1.5 ;   % when time step is increased, it is increased by this factor
 CtrlVar.ATStimeStepFactorDown=5  ;  % when time step is decreased, it is decreased by this factor
 CtrlVar.ATStimeStepFactorDownNOuvhConvergence=10 ;  % when NR uvh iteration does not converge, the time step is decreased by this factor
+CtrlVar.ATSReduceTimeStepAfterAcceptedStagnation=true ;  % (6 Dec 2026) reduce the time step after a uvh solve accepted after stagnating (rForce above the desired,
+                                                         % but below the acceptable tolerances), see AdaptiveTimeSteppingIterationBased.m
+CtrlVar.ATStimeStepFactorDownAfterAcceptedStagnation=2 ; % (6 Dec 2026) ... by this factor
 CtrlVar.ATSintervalUp=5 ;           % number of iterations between considering increasing dt
 CtrlVar.ATSintervalDown=3 ;         % number of iterations between considering decreasing dt 
 CtrlVar.ATSTargetIterations=7;      % if number of non-lin iterations has been less than ATSTargetIterations for
