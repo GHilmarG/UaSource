@@ -2869,9 +2869,9 @@ CtrlVar.MassBalanceGeometryFeedback=0;  % If the mass balance depends on geometr
 % enter the uvh Jacobian. The user does not need to (and should not) include this term in DefineMassBalance.m. Floating ice has no
 % basal drag and therefore no frictional melt; the grounding-line transition is that of the basal drag. All of the frictional heat
 % (times Fraction) is assumed to melt ice, ie a temperate bed is assumed, without geothermal heat flux or conduction into the ice.
-% Implemented in the fully implicit uvh solver (CtrlVar.ForwardTimeIntegration="-uvh-", vectorised and compiled uvh assembly), not yet in
-% the h-only solver (-uv-h-), and in the inverse problem with dh/dt data for A, B and C (gradient and Gauss-Newton Hessian; not yet in the
-% curvature terms of the full Hessian, the compiled Jqq kernel, or CalcDirectAdjointHessian.m). Nodal values for output in F.aw.
+% Implemented in the fully implicit uvh solver (-uvh-) and in the h solver of the semi-implicit -uv-h- time integration (vectorised and
+% compiled), and in the inverse problem with dh/dt data for A, B and C (gradient and Gauss-Newton Hessian, also compiled; not in the
+% curvature terms of the full Hessian). Nodal values for output in F.aw.
 CtrlVar.BasalFrictionalMelt.isOn=false ;
 CtrlVar.BasalFrictionalMelt.LatentHeat=3.34e5 ;   % latent heat of fusion of ice, J/kg
 CtrlVar.BasalFrictionalMelt.StressToPa=1000 ;     % factor converting the stress units of Ua to Pa (default units: stresses in kPa)

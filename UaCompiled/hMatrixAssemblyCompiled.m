@@ -1,4 +1,4 @@
-function [f0,K]=hMatrixAssemblyCompiled(CtrlVar,MUA,F0,F1,a0,a1,dadh,LSFMask,hBCsMask,Ronly,RK,KernelFull,KernelRonly)
+function [f0,K]=hMatrixAssemblyCompiled(CtrlVar,MUA,F0,F1,a0,a1,dadh,LSFMask,hBCsMask,Ronly,RK,KernelFull,KernelRonly,aw0i,aw1i,daw1dhi)
 
 %% h assembly (mass conservation, velocities given) with the compiled element-based kernel
 %
@@ -32,7 +32,10 @@ end
 
 % Deriv and DetJ are passed as separate arrays: fields of a structure input would be copied into the MEX file, arrays are not
 MUAk=struct("Nele",MUA.Nele,"nod",MUA.nod,"nip",MUA.nip,"points",MUA.points,"weights",MUA.weights(:).',"EleAreas",MUA.EleAreas(:));
-args=[{MUAk,MUA.Deriv,MUA.DetJ,MUA.connectivity}, cellfun(col,Fields,'UniformOutput',false), {RK,Cp.rPtr,Cp.rIdx,Cp.invPtr,Cp.invIdx}];
+if nargin<16   % (7 Dec 2026) basal frictional melt at the integration points (Nele x nip), empty if not used
+    aw0i=zeros(0,0) ; aw1i=zeros(0,0) ; daw1dhi=zeros(0,0) ;
+end
+args=[{MUAk,MUA.Deriv,MUA.DetJ,MUA.connectivity}, cellfun(col,Fields,'UniformOutput',false), {double(aw0i),double(aw1i),double(daw1dhi)}, {RK,Cp.rPtr,Cp.rIdx,Cp.invPtr,Cp.invIdx}];
 
 % A failure of the MEX file itself (eg built for another MATLAB release or another platform, or with an outdated interface) is reported
 % as UaCompiled:KernelFailed: the vectorised assembly is then used instead.

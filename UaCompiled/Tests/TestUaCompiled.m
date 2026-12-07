@@ -339,6 +339,59 @@ classdef TestUaCompiled < matlab.unittest.TestCase
             testCase.verifyGreaterThan(RelDiff(Kv{1},K0{1}),1e-6,"the frictional melt does not change Jqq, so the test is not sensitive to it")
         end
 
+        function testFrictionalMeltKernel(testCase,TriNodes)
+            % (7 Dec 2026) the compiled a_w evaluation (FrictionalMeltKernel.m) gives the same a_w and derivatives at the integration points as
+            % BasalFrictionalMeltIntPoint.m, for three sliding laws (for Coulomb d aw/d C is NaN in both)
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=SyntheticUvhState(TriNodes,20,[]) ;
+            [C,F]=InverseTestInputs(S) ;
+            C.BasalFrictionalMelt.isOn=true ;
+            Names=["aw","dawdu","dawdv","dawdh","dawdC","dawdH"] ;
+            for SL=["Weertman","Budd","Coulomb"]
+                C.SlidingLaw=SL ;
+                C.InverseMatrixAssembly.CompiledKernel=true ;
+                [txt,ok]=evalc("CompiledAssemblyCheck(C,S.MUA,""FrictionalMelt"")") ;
+                testCase.assertTrue(ok,"the compiled FrictionalMelt kernel is not used. "+strtrim(string(txt)))
+                clear BasalFrictionalMeltIntPoints
+                AWc=BasalFrictionalMeltIntPoints(C,S.MUA,F) ;
+                clear BasalFrictionalMeltIntPoints
+                C.InverseMatrixAssembly.CompiledKernel=false ;
+                AWv=BasalFrictionalMeltIntPoints(C,S.MUA,F) ;
+                clear BasalFrictionalMeltIntPoints
+                for n=Names
+                    testCase.verifyEqual(isnan(AWc.(n)),isnan(AWv.(n)),SL+", "+n+": NaN pattern differs")
+                    Ic=~isnan(AWv.(n)) ;
+                    if any(Ic(:))
+                        testCase.verifyLessThan(RelDiff(AWv.(n)(Ic),AWc.(n)(Ic)),testCase.Tolerance,sprintf("%s, %s (TriNodes=%i): compiled and vectorised differ",SL,n,TriNodes))
+                    end
+                end
+            end
+            testCase.verifyGreaterThan(max(abs(AWv.aw),[],'all'),0,"a_w is zero everywhere, so the test is not sensitive")
+        end
+
+        function testJhdotCKernel(testCase,TriNodes)
+            % (7 Dec 2026) the compiled JhdotC kernel (JhdotCKernel.m) gives the same blocks as the vectorised JhdotC.m, including the C-B block
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=SyntheticUvhState(TriNodes,20,[]) ;
+            [C,F,~,~,Meas]=InverseTestInputs(S) ;
+            C.BasalFrictionalMelt.isOn=true ;
+            C.Inverse.InvertFor="-B-logC-" ;
+            C.Inverse.Measurements="-uv-dhdt-" ;
+            C.InverseMatrixAssembly.CompiledKernel=true ;
+            [txt,ok]=evalc("CompiledAssemblyCheck(C,S.MUA,""JhdotC"")") ;
+            testCase.assertTrue(ok,"the compiled JhdotC kernel is not used. "+strtrim(string(txt)))
+            clear JhdotC BasalFrictionalMeltIntPoints
+            [KCq_c,KCC_c,KCB_c]=JhdotC(C,S.MUA,F,Meas) ;
+            clear JhdotC
+            C.InverseMatrixAssembly.CompiledKernel=false ;
+            [KCq_v,KCC_v,KCB_v]=JhdotC(C,S.MUA,F,Meas) ;
+            clear JhdotC BasalFrictionalMeltIntPoints
+            testCase.verifyGreaterThan(norm(KCC_v,1),0,"the C-C block is zero, so the test is not sensitive")
+            testCase.verifyLessThan(RelDiff(KCq_v,KCq_c),testCase.Tolerance,sprintf("JhdotC C-q block (TriNodes=%i): compiled and vectorised differ",TriNodes))
+            testCase.verifyLessThan(RelDiff(KCC_v,KCC_c),testCase.Tolerance,sprintf("JhdotC C-C block (TriNodes=%i): compiled and vectorised differ",TriNodes))
+            testCase.verifyLessThan(RelDiff(KCB_v,KCB_c),testCase.Tolerance,sprintf("JhdotC C-B block (TriNodes=%i): compiled and vectorised differ",TriNodes))
+        end
+
         function testBasalFrictionalMeltOutput(testCase)
             % (7 Dec 2026) F.aw (CalcBasalFrictionalMelt.m): empty if switched off; otherwise the nodal values of
             % Fraction*StressToPa*(tau_bx u + tau_by v)/(rho LatentHeat), from the nodal basal traction; zero over floating ice
@@ -598,6 +651,58 @@ classdef TestUaCompiled < matlab.unittest.TestCase
                     testCase.verifyLessThan(D.Order,1.5,What+"with dabdh=0 the remainder should be first order (is the test sensitive?)")
                 end
             end
+        end
+
+        function testHBasalFrictionalMeltCompiled(testCase,SlidingLaw)
+            % (7 Dec 2026) the compiled h assembly with the basal frictional melt (a_w at the integration points as inputs of hElementKernel.m)
+            % gives the same f0 and K as the vectorised MassContinuityEquationAssembly.m, for each sliding law
+            S=testCase.Base ;
+            S.CtrlVar.SlidingLaw=SlidingLaw ;
+            S.CtrlVar.BasalFrictionalMelt.isOn=true ;
+            S.CtrlVar.BasalFrictionalMelt.Fraction=100 ;
+            clear BasalFrictionalMeltIntPoints
+            testCase.verifySameHAssembly(S,"basal frictional melt, sliding law "+SlidingLaw)
+            clear BasalFrictionalMeltIntPoints
+        end
+
+        function testHJacobianBasalFrictionalMelt(testCase,Kernel)
+            % (7 Dec 2026) Taylor test of the h Jacobian (-uv-h- system) with the basal frictional melt: second order with the derivative of a_w
+            % with respect to h; first order with the derivatives set to zero (a copy of BasalFrictionalMeltRate.m in the working folder)
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=testCase.Base ;
+            if Kernel
+                testCase.assertCompiledPathUsed(S.CtrlVar,S.MUA,"h")
+            end
+            Options.Print=false ;
+            Options.CtrlVar.MassBalanceGeometryFeedback=0 ;
+            Options.CtrlVar.dt=1 ;
+            Options.CtrlVar.hMatrixAssembly=S.CtrlVar.hMatrixAssembly ;
+            Options.CtrlVar.hMatrixAssembly.CompiledKernel=Kernel ;
+            Options.CtrlVar.InverseMatrixAssembly=S.CtrlVar.InverseMatrixAssembly ;
+            Options.CtrlVar.InverseMatrixAssembly.CompiledKernel=false ;   % a_w from BasalFrictionalMeltIntPoint.m, so that the copy below is used
+            Options.CtrlVar.BasalFrictionalMelt=S.CtrlVar.BasalFrictionalMelt ;
+            Options.CtrlVar.BasalFrictionalMelt.isOn=true ;
+            Options.CtrlVar.BasalFrictionalMelt.Fraction=100 ;
+            for WithDerivative=[true false]
+                if ~WithDerivative
+                    writelines(["function [aw,dawdu,dawdv,dawdh]=BasalFrictionalMeltRate(CtrlVar,taux,tauy,dtauxdu,dtauxdv,dtauydu,dtauydv,dtauxdh,dtauydh,u,v,rho) %#ok<INUSL>" ; ...
+                        "c=CtrlVar.BasalFrictionalMelt.Fraction*CtrlVar.BasalFrictionalMelt.StressToPa/CtrlVar.BasalFrictionalMelt.LatentHeat ;" ; ...
+                        "aw=c*(taux.*u+tauy.*v)./rho ;" ; "dawdu=0*aw ;" ; "dawdv=0*aw ;" ; "dawdh=0*aw ;" ; "end"],"BasalFrictionalMeltRate.m") ;
+                end
+                clear BasalFrictionalMeltRate BasalFrictionalMeltIntPoints
+                rehash ;
+                R=TestHJacobian(S.UserVar,S.CtrlVar,S.MUA,S.F0,S.F1,S.BCs,Options) ;
+                D=R.Directions(1) ;
+                What="h Jacobian, basal frictional melt, "+ternary(Kernel,"compiled","vectorised")+": " ;
+                if WithDerivative
+                    testCase.verifyGreaterThan(D.Order,1.8,What+sprintf("order %g (2 expected)",D.Order))
+                else
+                    testCase.verifyLessThan(D.Order,1.5,What+"without the derivative of a_w the remainder should be first order (is the test sensitive?)")
+                end
+            end
+            delete("BasalFrictionalMeltRate.m") ;
+            clear BasalFrictionalMeltRate BasalFrictionalMeltIntPoints
+            rehash ;
         end
 
         function testHComplexInputIsError(testCase)

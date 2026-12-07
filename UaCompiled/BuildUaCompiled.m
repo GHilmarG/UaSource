@@ -28,7 +28,7 @@ function BuildUaCompiled(Variants)
 %%
 
 if nargin<1 || isempty(Variants)
-    InverseVariants=reshape([["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"] ; ["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"]+"_n3i6"],1,[]) ;   % (5 Dec 2026) inverse kernels
+    InverseVariants=reshape([["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv","FrictionalMelt","JhdotC"] ; ["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv","FrictionalMelt","JhdotC"]+"_n3i6"],1,[]) ;   % (5 Dec 2026) inverse kernels
     Variants=["Full","Ronly","Full_n3i6","Ronly_n3i6","uvFull","uvRonly","uvFull_n3i6","uvRonly_n3i6","hFull","hRonly","hFull_n3i6","hRonly_n3i6","Sparse",InverseVariants];
 end
 Variants=string(Variants);
@@ -92,14 +92,14 @@ for v=Variants
             % MUA, Deriv, DetJ, connectivity, b h u v AGlen n C m (8), q muk V0 (3), h0 u0 v0 as0 ab0 as1 ab1 dadh B S rho (11), LSFMask hBCsMask (2),
             % melange (8), R, rhow g ca sa dt, IntOut, invPtr, invIdx
             InvBase=extractBefore(v+"_","_") ;
-            if any(InvBase==["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"])   % (5 Dec 2026) inverse kernels
+            if any(InvBase==["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv","FrictionalMelt","JhdotC"])   % (5 Dec 2026) inverse kernels
                 args=[{MUAuvt,Deriv,DetJ,Conn}, InverseKernelArgs(InvBase,V,RT)] ;
                 args{1}.Fields.points=coder.typeof(0,[nip 2],[vs(2) 0]) ;
                 args{1}.Fields.weights=coder.typeof(0,[1 nip],[0 vs(2)]) ;
                 Kernel=InvBase+"Kernel" ; Base="" ; if endsWith(v,"_n3i6") ; Base="_n3i6" ; end
                 Entry=Kernel ; OutName=Kernel+Base+"_mex" ;
             elseif startsWith(v,"h")    % h kernel (hElementKernel.m, 31 Oct 2026): 12 nodal fields, R, rPtr, rIdx, invPtr, invIdx
-                args=[{M,Deriv,DetJ,Conn}, repmat({V},1,12), {RT,U,U,U,U}];
+                args=[{M,Deriv,DetJ,Conn}, repmat({V},1,12), repmat({coder.typeof(0,[Inf 37],[1 1])},1,3), {RT,U,U,U,U}];   % (7 Dec 2026) + aw0i, aw1i, daw1dhi (Nele x nip, or empty)
                 Kernel="hKernel"; Base=extractAfter(v,1);
             elseif startsWith(v,"uv")   % uv kernel (uvElementKernel.m): 14 nodal fields, 8 melange fields, R, rhow, g, ca, sa, rPtr, rIdx, invPtr, invIdx, perm
                 args=[{M,Deriv,DetJ,Conn}, repmat({V},1,14), repmat({V},1,8), {RT,0,0,0,0,U,U,U,U,U,V}];   % rPtr, rIdx, invPtr, invIdx, perm, lGLv (nodal transition length of the grounding-line mask, Nnodes x 1 or empty, 2 Nov 2026)
@@ -108,7 +108,7 @@ for v=Variants
                 args=[{M,Deriv,DetJ,Conn}, repmat({V},1,8), {V,V,V}, repmat({V},1,11), {V,V}, repmat({V},1,8), {RT,0,0,0,0,0,false,U,U,U,U,V}];   % rPtr, rIdx, invPtr, invIdx, lGLv (nodal transition length of the grounding-line mask, Nnodes x 1 or empty, 2 Nov 2026)
                 Kernel="uvhKernel"; Base=v;
             end
-            if ~any(InvBase==["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"])
+            if ~any(InvBase==["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv","FrictionalMelt","JhdotC"])
                 Entry=Kernel+extractBefore(Base+"_","_"); OutName=Kernel+Base+"_mex";
             end
             fprintf('BuildUaCompiled: %s -> %s\n',Entry,OutName);
@@ -142,6 +142,10 @@ switch Name
         args=[repmat({V},1,7), {RT}] ;                    % FAA: h, A, n, u, v, Psi_x, Psi_y ; FAuv: h, u, v, A, n, Psi_x, Psi_y
     case {"FCC","FCuv"}
         args=[repmat({V},1,10), {KH,0,RT}] ;              % FCC: h, B, S, rho, C, m, u, v, Psi_x, Psi_y ; FCuv: h, B, S, rho, u, v, Psi_x, Psi_y, C, m ; kH, rhow
+    case "FrictionalMelt"   % (7 Dec 2026)
+        args=[repmat({V},1,11), {KH,0,0,RT}] ;            % h, u, v, C, m, q, muk, V0, B, S, rho ; kH, rhow, g
+    case "JhdotC"   % (7 Dec 2026)
+        args=[repmat({V},1,5), {0,KH,KH,KH,KH,KH,0,RT}] ; % h, rho, u, v, w ; Area ; dawdu, dawdv, dawdh, dawdC, dawdH (Nele x nip) ; NeedB
     case "Fqq"
         args=[repmat({V},1,12), {KH,0,RT}] ;              % h, S, B, u, v, Psi_x, Psi_y, A, n, C, m, rho ; kH, rhow
     otherwise

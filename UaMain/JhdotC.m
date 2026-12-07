@@ -52,6 +52,16 @@ XCP=zeros(Nele,nod,nod) ;
 XCR=zeros(Nele,nod,nod) ;
 unod=reshape(F.ub(MUA.connectivity,1),Nele,nod) ;
 vnod=reshape(F.vb(MUA.connectivity,1),Nele,nod) ;
+% (7 Dec 2026) compiled kernel (JhdotCKernel.m), if CtrlVar.InverseMatrixAssembly.CompiledKernel=true
+UsedCompiled=false ;
+if exist("InverseKernelCompiled","file")==2
+    [ok,X]=InverseKernelCompiled("JhdotC",CtrlVar,MUA,{F.h,F.rho,F.ub,F.vb,dhdtW,Area,AW.dawdu,AW.dawdv,AW.dawdh,AW.dawdC,AW.dawdH,double(NeedB)}) ;
+    if ok
+        XCu=X{1} ; XCv=X{2} ; XCC=X{3} ; XCP=X{4} ; XCR=X{5} ;
+        UsedCompiled=true ;
+    end
+end
+if ~UsedCompiled
 for Iint=1:MUA.nip
     fun=shape_fun(Iint,ndim,nod,MUA.points) ;
     Deriv=MUA.Deriv(:,:,:,Iint) ;
@@ -86,6 +96,7 @@ for Iint=1:MUA.nip
             end
         end
     end
+end
 end
 
 KCq=[AssembleNodalBlock(MUA,XCu,"RowCol") AssembleNodalBlock(MUA,XCv,"RowCol")] ;

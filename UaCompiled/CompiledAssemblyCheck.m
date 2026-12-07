@@ -47,7 +47,7 @@ switch Assembly
         Caller="uvhMatrixAssembly" ; Kernel="uvhKernel" ; PatternField="uvhAssemblyPattern" ; PatternFields=["map","i0","j0","iR","TopologyKey"] ;
     case "h"
         Caller="hMatrixAssembly" ; Kernel="hKernel" ; PatternField="hAssemblyPattern" ; PatternFields=["map","i0","j0","iR","TopologyKey"] ;
-    case {"Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"}   % (5 Dec 2026) kernels of the Hessian blocks of the inverse problem
+    case {"Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv","FrictionalMelt","JhdotC"}   % (5 Dec 2026) kernels of the Hessian blocks of the inverse problem
         Caller=Assembly ; Kernel=Assembly+"Kernel" ; PatternField="" ; PatternFields=strings(0) ;
     otherwise
         error("CompiledAssemblyCheck:Assembly","Assembly must be ""uv"", ""uvh"" or ""h"".")

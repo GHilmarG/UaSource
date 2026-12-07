@@ -102,7 +102,7 @@ else
     % type of the kernel's parameter input). FindOrCreateFigure.m is only called by plotting that is excluded from compiled code.
     if startsWith(MexName,"uvKernel")   % uv kernel (30 Oct 2026)
         Entries={'uvKernelFull','uvKernelRonly'} ;
-    elseif any(startsWith(MexName,["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"]+"Kernel"))   % (5 Dec 2026) inverse kernels: one entry point each
+    elseif any(startsWith(MexName,["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv","FrictionalMelt","JhdotC"]+"Kernel"))   % (5 Dec 2026) inverse kernels: one entry point each
         Entries={char(extractBefore(MexName,"_"))} ;
     elseif startsWith(MexName,"hKernel")   % h kernel (31 Oct 2026)
         Entries={'hKernelFull','hKernelRonly'} ;

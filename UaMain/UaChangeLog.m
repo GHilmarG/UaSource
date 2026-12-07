@@ -4,6 +4,26 @@
 % 
 % *Change Log* _October 2026_
 %
+% * Basal frictional melt in the h solver of the semi-implicit -uv-h- time integration (7 December 2026).
+%   - MassContinuityEquationAssembly.m: a_w at the integration points (BasalFrictionalMeltIntPoints.m), at the new time level from F1 (with
+%     the velocities fixed in the h solve) with its derivative with respect to h in the Jacobian, at the old time level from F0; vectorised
+%     and compiled (hElementKernel.m, hKernelFull.m, hKernelRonly.m, hMatrixAssemblyCompiled.m: three new inputs aw0i, aw1i, daw1dhi,
+%     Nele x nip or empty; BuildUaCompiled.m: their types; the h kernels rebuilt). BasalFrictionalMeltIntPoints.m keeps the last two states
+%     (F1 and F0 alternate in the h solve). CtrlVarValidityCheck.m: -uv-h- is no longer stopped. Ua2D_DefaultParameters.m: documentation.
+%   - Tests (TestUaCompiled.m, 158 tests): testHBasalFrictionalMeltCompiled (compiled against vectorised h assembly, all sliding laws),
+%     testHJacobianBasalFrictionalMelt (Taylor test of the h Jacobian, vectorised and compiled: second order, first order without the
+%     derivative of a_w). MISMIP+ (UaTests/MismipPlus), five steps with -uv-h- and -uvh-: both run, the same a_w.
+%
+% * Compiled kernels for the basal frictional melt in the inverse problem (7 December 2026).
+%   - New UaCompiled/FrictionalMeltKernel.m: a_w and its derivatives with respect to u, v, h, C and H at all integration points (as
+%     BasalFrictionalMeltIntPoint.m), used by BasalFrictionalMeltIntPoints.m if CtrlVar.InverseMatrixAssembly.CompiledKernel=true (not with
+%     melange). New UaCompiled/JhdotCKernel.m: the element blocks of JhdotC.m (C-u, C-v, C-C, and the parts of the C-B block), called
+%     through InverseKernelCompiled.m. Registered in BuildUaCompiled.m (names and argument types), CompiledAssemblyCheck.m and
+%     UaCompiledBuildInfo.m; four new MEX files (FrictionalMeltKernel_mex, _n3i6_mex, JhdotCKernel_mex, _n3i6_mex).
+%   - 5 km PIG-TWG mesh: a_w evaluation 0.12 s compiled against 0.70 s vectorised, JhdotC 0.23 s against 0.54 s.
+%   - TestUaCompiled.m: testFrictionalMeltKernel (compiled against vectorised, three sliding laws) and testJhdotCKernel (including the C-B
+%     block), three element types each; 149 tests.
+%
 % * Compiled Jqq kernel with the basal frictional melt (7 December 2026): JqqKernel.m has two new inputs, dawdu and dawdv, the derivatives
 % of a_w with respect to the integration-point velocities (Nele x nip, from BasalFrictionalMeltIntPoints.m; empty if the frictional melt is
 % off), added to the linearised dh/dt operator as in the vectorised Jqq.m. BuildUaCompiled.m: the corresponding argument types; Jqq.m passes
