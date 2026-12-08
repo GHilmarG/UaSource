@@ -4,6 +4,31 @@
 % 
 % *Change Log* _October 2026_
 %
+% * Hessian-vector-based inversion: full Hessian by default, and new exit criteria (8 December 2026).
+%   - Ua2D_DefaultParameters.m: CtrlVar.Inverse.HVP.Type default "-GN-" -> "-full-". In Hofsjokull tests (500 m, log10 A, B, log10 C,
+%     -UaOptimisation-HessianVectorBased-) the Gauss-Newton iteration converges only linearly near the minimum (gradient norms of 1-5
+%     for hours, J decreasing by 1e-4 per iteration), whereas the full Hessian reduced the gradient norm to 1e-6-1e-2 in 10-34
+%     iterations when continuing Gauss-Newton results, and converged from the prior in 135 iterations (5 min) against more than
+%     1,400 Gauss-Newton iterations. The full Hessian is in general indefinite; the trust-region step (Steihaug-Toint CG) handles
+%     this. Also affects -MatlabOptimisation-HessianBased- with HessianCalculation="-HVP-" (HessianMultiplyHVP.m). Posterior
+%     covariances and evidence calculations should use the Gauss-Newton Hessian. "-GN-" restores the previous behaviour.
+%   - UaOptimisationHessianVectorBased.m, exit criteria: (a) new convergence criteria: the gradient norm ||g||_G <=
+%     CtrlVar.Inverse.HessianVectorBased.GradientTolerance (default 0.1), or the decrease of J predicted for interior steps (about
+%     half the squared Newton decrement) <= DecrementTolerance (default 1e-3, units of J), each for the last ConvergenceIterations
+%     (default 3) accepted iterations (steps limited by the trust region do not count for the decrement criterion, and reset its
+%     count; rejected steps are ignored); (b) GradientReductionFactor default 1e6 -> inf (not used): the reduction relative to the
+%     start of the call depends on the starting point, and stopped a full-Hessian run in the middle of convergence; (c) the relative-J
+%     criterion (CostFunctionRelativeTolerance, 1e-6), the trust-region collapse, the iteration and the wall-clock limits are kept;
+%     (d) the reason for the exit is printed and stored in RunInfo.Inverse.HessianVectorBasedExit (Reason, Iteration, GradNorm,
+%     PredictedDecrease, Delta). Backward compatible: all previous settings are still accepted; GradientReductionFactor=1e6,
+%     GradientTolerance=0, DecrementTolerance=0 and HVP.Type="-GN-" restore the behaviour before this change.
+%   - Tested (Hofsjokull 500 m, log10 A, B, log10 C, from the prior, J0=1.1e6): full Hessian with the new defaults: converged through
+%     the gradient criterion after 132 iterations (265 s), ||g||_G=7e-4, J=15477.235 (as with the previous criteria and
+%     GradientReductionFactor=1e10); Gauss-Newton with the new defaults: stopped through the relative-J criterion after 830
+%     iterations (654 s) at ||g||_G=6.7, J=15480.195 (the convergence criteria do not fire in the Gauss-Newton tail); Gauss-Newton
+%     with GradientReductionFactor=1e10, GradientTolerance=0, DecrementTolerance=0: identical, iteration by iteration, to the same
+%     run with the code before this change.
+%
 % * Basal frictional melt in the h solver of the semi-implicit -uv-h- time integration (7 December 2026).
 %   - MassContinuityEquationAssembly.m: a_w at the integration points (BasalFrictionalMeltIntPoints.m), at the new time level from F1 (with
 %     the velocities fixed in the h solve) with its derivative with respect to h in the Jacobian, at the old time level from F0; vectorised

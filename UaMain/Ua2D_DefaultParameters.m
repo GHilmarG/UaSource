@@ -1009,10 +1009,16 @@ CtrlVar.Inverse.HessianCalculationOptions=[...
 % HessianMultiplyHVP.m. The Hessian is then never formed. The Hessian-vector products are calculated by HessianVectorProduct.m, from
 % the sparse blocks assembled by AssembleHessianBlocks.m, and are also used by CtrlVar.Inverse.MinimisationMethod="-UaOptimisation-HessianVectorBased-".
 %
-%   CtrlVar.Inverse.HVP.Type="-GN-"   : Gauss-Newton Hessian (positive semi-definite), default
-%   CtrlVar.Inverse.HVP.Type="-full-" : full Hessian (all second-order terms), in general indefinite
+%   CtrlVar.Inverse.HVP.Type="-GN-"   : Gauss-Newton Hessian (positive semi-definite)
+%   CtrlVar.Inverse.HVP.Type="-full-" : full Hessian (all second-order terms), in general indefinite, default (8 Dec 2026)
 %
-CtrlVar.Inverse.HVP.Type="-GN-" ;
+% (8 Dec 2026) Default changed from "-GN-" to "-full-". In tests with the trust-region optimiser (-UaOptimisation-HessianVectorBased-,
+% Hofsjokull, 500 m, log10 A, B and log10 C) the full Hessian converged far faster near the minimum: from the prior in 135
+% iterations (5 min) to a gradient norm of 1e-4, against more than 1,400 Gauss-Newton iterations that had not converged after 18 min;
+% the Gauss-Newton iteration converges only linearly near the minimum when the residuals are not small. Indefiniteness is handled
+% by the trust region (Steihaug-Toint CG: negative curvature leads to a step to the trust-region boundary). Posterior covariances
+% and the evidence should still use the Gauss-Newton Hessian (positive semi-definite). Set "-GN-" for the previous behaviour.
+CtrlVar.Inverse.HVP.Type="-full-" ;
 
 % (15 November 2026) Settings for CtrlVar.Inverse.MinimisationMethod="-UaOptimisation-HessianVectorBased-" (see UaOptimisationHessianVectorBased.m):
 % inexact Newton with Hessian-vector products, the Newton system solved approximately with conjugate gradients preconditioned with the
@@ -1021,7 +1027,10 @@ CtrlVar.Inverse.HVP.Type="-GN-" ;
 CtrlVar.Inverse.HessianVectorBased.MaxInnerIterations=200;     % maximum number of CG iterations for each Newton step
 CtrlVar.Inverse.HessianVectorBased.InitialTrustRegionRadius=[];   % initial trust-region radius in the G norm. Default (empty): sqrt(number of parameters)
 CtrlVar.Inverse.HessianVectorBased.MaxForcingTerm=0.1;          % upper limit of the relative tolerance of the inner CG iteration (Eisenstat-Walker forcing term). (16 Nov 2026) 0.5 -> 0.1: Hessian-vector products are cheap compared with the work done once per Newton step
-CtrlVar.Inverse.HessianVectorBased.GradientReductionFactor=1e6;         % (3 Dec 2026) exit if the gradient norm ||g||_G has been reduced by this factor (previously fixed at 1e10)
+CtrlVar.Inverse.HessianVectorBased.GradientReductionFactor=inf;         % (3 Dec 2026) exit if the gradient norm ||g||_G has been reduced by this factor relative to the start of the call (previously fixed at 1e10). (8 Dec 2026) default 1e6 -> inf, ie not used
+CtrlVar.Inverse.HessianVectorBased.GradientTolerance=0.1;              % (8 Dec 2026) converged if ||g||_G <= GradientTolerance for the last ConvergenceIterations accepted iterations (0: not used)
+CtrlVar.Inverse.HessianVectorBased.DecrementTolerance=1e-3;            % (8 Dec 2026) converged if the predicted decrease of J (about half the squared Newton decrement) is <= DecrementTolerance for the last ConvergenceIterations accepted interior steps (units of J; 0: not used)
+CtrlVar.Inverse.HessianVectorBased.ConvergenceIterations=3;            % (8 Dec 2026) number of consecutive accepted iterations for the two convergence criteria above
 CtrlVar.Inverse.HessianVectorBased.CostFunctionRelativeTolerance=1e-6;  % (3 Dec 2026) exit if J has decreased by less than this (relative to J) over the last ...
 CtrlVar.Inverse.HessianVectorBased.CostFunctionToleranceIterations=10;  % ... this number of accepted iterations. CostFunctionRelativeTolerance=0 switches this off.
 CtrlVar.Inverse.HessianVectorBased.Bounds="-projected-";         % "-projected-": bounds imposed explicitly (projected Newton, no box transform), or "-BoxTransform-"
