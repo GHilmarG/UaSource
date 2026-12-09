@@ -121,18 +121,22 @@ end
 
 
 
+if numel(Meas.usErr)==MUA.Nnode
+    nexttile
+    cbar=UaPlots(CtrlVar,MUA,F,Meas.usErr,CreateNewFigure=false);
+    xlabel(CtrlVar.PlotsXaxisLabel);  ylabel(CtrlVar.PlotsYaxisLabel);
+    title('us error on numerical grid') ;
+    subtitle("")
+end
 
-nexttile
-cbar=UaPlots(CtrlVar,MUA,F,Meas.usErr,CreateNewFigure=false);
-xlabel(CtrlVar.PlotsXaxisLabel);  ylabel(CtrlVar.PlotsYaxisLabel);
-title('us error on numerical grid') ;
-subtitle("")
 
-nexttile
-cbar=UaPlots(CtrlVar,MUA,F,Meas.vsErr,CreateNewFigure=false);
-xlabel(CtrlVar.PlotsXaxisLabel);  ylabel(CtrlVar.PlotsYaxisLabel);
-title('vs error on numerical grid') ;
-subtitle("")
+if numel(Meas.vsErr)==MUA.Nnode
+    nexttile
+    cbar=UaPlots(CtrlVar,MUA,F,Meas.vsErr,CreateNewFigure=false);
+    xlabel(CtrlVar.PlotsXaxisLabel);  ylabel(CtrlVar.PlotsYaxisLabel);
+    title('vs error on numerical grid') ;
+    subtitle("")
+end
 
 if ~isempty(Meas.dhdt)  && contains(CtrlVar.Inverse.Measurements,"-dhdt")
 
