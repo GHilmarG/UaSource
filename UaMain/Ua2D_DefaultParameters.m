@@ -971,8 +971,8 @@ CtrlVar.StandartOutToLogfile=false ; % if true standard output is directed to a 
 % 
 % The gradient calculation is exact, well as exact as a numerical method can be expected to be exact.
 %
-% The Hessian of the regularization term is exact, but the Hessian of the misfit term is approximated (see details in the Ua
-% Compendium)
+% The Hessian (when used) can be either "-full-" (ie all terms included) or "-GN-" which is the Gauss-Newton Hessian (only pos-def
+% terms included, second-order terms of the forward model not included)
 %
 % The Optimisation step in the inversion can then be done using either the Matlab Optimisation toolbox, or an some Ua Optimisation
 % routines.
@@ -989,7 +989,7 @@ CtrlVar.Inverse.MinimisationMethodOptions=[...
     "-MatlabOptimisation-HessianBased-"; ...         % Hessian-based, MATLAB toolbox
     "-UaOptimisation-GradientBased-"; ...            % gradient-based, Ua Optimisation toolbox
     "-UaOptimisation-HessianBased-"; ...             % Hessian-based, Ua Optimisation toolbox
-    "-UaOptimisation-HessianVectorBased-"     ];     % inexact Newton (Hessian-vector products) with preconditioned CG and a trust region, Ua Optimisation toolbox
+    "-UaOptimisation-HessianVectorBased-"     ];     % Hessian-vector products with preconditioned CG and a trust region, Ua Optimisation toolbox
    
 % If a Hessian-based Optimisation is used, the the expressions for the Hessians can be selected as follows:
 
@@ -1011,13 +1011,7 @@ CtrlVar.Inverse.HessianCalculationOptions=[...
 %
 %   CtrlVar.Inverse.HVP.Type="-GN-"   : Gauss-Newton Hessian (positive semi-definite)
 %   CtrlVar.Inverse.HVP.Type="-full-" : full Hessian (all second-order terms), in general indefinite, default (8 Dec 2026)
-%
-% (8 Dec 2026) Default changed from "-GN-" to "-full-". In tests with the trust-region optimiser (-UaOptimisation-HessianVectorBased-,
-% Hofsjokull, 500 m, log10 A, B and log10 C) the full Hessian converged far faster near the minimum: from the prior in 135
-% iterations (5 min) to a gradient norm of 1e-4, against more than 1,400 Gauss-Newton iterations that had not converged after 18 min;
-% the Gauss-Newton iteration converges only linearly near the minimum when the residuals are not small. Indefiniteness is handled
-% by the trust region (Steihaug-Toint CG: negative curvature leads to a step to the trust-region boundary). Posterior covariances
-% and the evidence should still use the Gauss-Newton Hessian (positive semi-definite). Set "-GN-" for the previous behaviour.
+
 CtrlVar.Inverse.HVP.Type="-full-" ;
 
 % (15 November 2026) Settings for CtrlVar.Inverse.MinimisationMethod="-UaOptimisation-HessianVectorBased-" (see UaOptimisationHessianVectorBased.m):
@@ -1039,9 +1033,7 @@ CtrlVar.Inverse.HessianVectorBased.AutoCollapseFactor=1e-2;    % "auto": the tru
 CtrlVar.Inverse.HessianVectorBased.AutoActivationRadius=[];    % "auto": at activation Delta is set to AutoActivationRadius * (largest Delta in the run), [] keeps Delta (default, 16 Nov 2026: faster in the nx50 tests)
 CtrlVar.Inverse.HessianVectorBased.RestrictedPreconditioner="auto";   % with variables at bounds: "exact" (factorise G restricted to the free variables), "approximate" (restriction of the factorisation of G), "auto" (approximate if at most 5% of the variables are at bounds)
 
-% (16 Nov 2026) Maximum wall-clock time (seconds) of the inverse iterations, for -UaOptimisation-GradientBased- and -UaOptimisation-HessianVectorBased-.
-% The inversion stops after the first iteration that ends after this time. The wall-clock time at the end of each iteration (from the
-% start of the inverse iterations of the run) is stored in RunInfo.Inverse.ElapsedTime.
+
 CtrlVar.Inverse.MaxWallClockTime=inf;
 CtrlVar.Inverse.HessianVectorBased.LocalisationFraction=0.01;    % model failure considered local if this fraction of the variables accounts for more than LocalisationShare of the gradient mismatch
 CtrlVar.Inverse.HessianVectorBased.LocalisationShare=0.5;
