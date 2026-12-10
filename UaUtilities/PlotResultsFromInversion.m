@@ -121,7 +121,7 @@ end
 
 
 
-if numel(Meas.usErr)==MUA.Nnode
+if numel(Meas.usErr)==MUA.Nnodes
     nexttile
     cbar=UaPlots(CtrlVar,MUA,F,Meas.usErr,CreateNewFigure=false);
     xlabel(CtrlVar.PlotsXaxisLabel);  ylabel(CtrlVar.PlotsYaxisLabel);
@@ -130,7 +130,7 @@ if numel(Meas.usErr)==MUA.Nnode
 end
 
 
-if numel(Meas.vsErr)==MUA.Nnode
+if numel(Meas.vsErr)==MUA.Nnodes
     nexttile
     cbar=UaPlots(CtrlVar,MUA,F,Meas.vsErr,CreateNewFigure=false);
     xlabel(CtrlVar.PlotsXaxisLabel);  ylabel(CtrlVar.PlotsYaxisLabel);
