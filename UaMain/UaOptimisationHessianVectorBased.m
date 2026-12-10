@@ -177,7 +177,9 @@ else
 end
 
 fprintf("\n +++++++++++ At start of inversion (HessianVectorBased, %s Hessian):  J=%-g  I=%-g  R=%-g  |g|_G=%-g \n",HVPType(CtrlVar),J,fOuts.I,fOuts.R,gM)
-fprintf("\n   It  inner  CG exit           J                I                R            ||g||_G       ||s||_G       Delta        rho")
+% (10 Dec 2026) pred: the decrease of J predicted by the quadratic model for the step; (k/m): the step counts for the decrement
+% criterion (accepted interior step with pred <= DecrementTolerance), k consecutive such steps out of the m required
+fprintf("\n   It  inner  CG exit           J                I                R               pred              ||g||_G       ||s||_G       Delta        rho")
 if isBinversion ; fprintf("          JBobs") ; end
 if Projected ; fprintf("   at bounds") ; end
 if ScalingMode~="off" ; fprintf("  weighted") ; end
@@ -354,7 +356,13 @@ for it=1:CtrlVar.Inverse.Iterations
     end
 
     [~,~,JBobs]=IndividualCostTerms(fOuts);
-    fprintf("%5i  %5i  %-10s %15.10g  %15.10g  %15.10g  %11.4g  %11.4g  %11.4g  %9.4f",It0+it,cgInfo.Iterations,cgInfo.Exit,J,fOuts.I,fOuts.R,gM,sG,Delta,rho)
+    % (10 Dec 2026) the predicted decrease of the step, and whether it counts for the decrement criterion (4)
+    if Accepted && ~TRLimited && Settings.DecrementTolerance>0 && pred<=Settings.DecrementTolerance
+        PredMark=sprintf("(%i/%i)",nDecrementOK,Settings.ConvergenceIterations) ;
+    else
+        PredMark="" ;
+    end
+    fprintf("%5i  %5i  %-10s %15.10g  %15.10g  %15.10g  %11.4g %-7s  %11.4g  %11.4g  %11.4g  %9.4f",It0+it,cgInfo.Iterations,cgInfo.Exit,J,fOuts.I,fOuts.R,pred,PredMark,gM,sG,Delta,rho)
     if isBinversion ; fprintf("  %15.10g",JBobs) ; end
     if Projected ; fprintf("  %10i",sum(p<=plb | p>=pub)) ; end
     if ScalingMode~="off" ; fprintf("  %8i",sum(w>0)) ; end
