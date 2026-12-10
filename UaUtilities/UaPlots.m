@@ -99,14 +99,14 @@ arguments
     % options.ColorMap double=othercolor("Mdarkterrain",1028)
     % options.ColorMap double=othercolor("Mtemperaturemap",1028)
     % colormap(othercolor("Greys7",1028))
-    % CM=cmocean('balanced',25,'pivot',0) ; colormap(CM);
-    % CM=cmocean('ice',25,'pivot',0) ; colormap(CM);
-    % CM=cmocean('ice',150) ; colormap(CM);
+    % CM=cmocean('balanced',25,'pivot',0) ; colormap(gca,CM);
+    % CM=cmocean('ice',25,'pivot',0) ; colormap(gca,CM);
+    % CM=cmocean('ice',150) ; colormap(gca,CM);
     %
 
     % colormap(othercolor("Mdarkterrain",25))  ; % reasonably good for topography
     % colormap(othercolor("Mtemperaturemap",20) )
-    % CM=cmocean('-ice',15) ; colormap(CM);
+    % CM=cmocean('-ice',15) ; colormap(gca,CM);
 
     options.ColorMap double=othercolor("YlGnBu8",25)  % See othercolor.m for more options
 end
@@ -257,7 +257,7 @@ xGL=nan ; yGL=nan ; xCF=nan ; yCF=nan ;
 isModifyColormap=true;
 
 if isModifyColormap
-    colormap(options.ColorMap);
+    colormap(gca,options.ColorMap);   % (10 Dec 2026) gca: only this axes, not the whole figure (tiled layouts)
 end
 
 if options.PlotOverMesh
@@ -292,9 +292,9 @@ else
             [~,cbar]=PlotMeshScalarVariable(CtrlVar,MUA,F.B);
 
             if any(F.B < 0 )  && any(F.B>0)
-                CM=cmocean('-balanced',25,'pivot',0) ; colormap(CM);
+                CM=cmocean('-balanced',25,'pivot',0) ; colormap(gca,CM);
             else
-                CM=cmocean('-balanced',25) ; colormap(CM);
+                CM=cmocean('-balanced',25) ; colormap(gca,CM);
             end
 
             title("Bedrock")
@@ -307,9 +307,9 @@ else
             [~,cbar]=PlotMeshScalarVariable(CtrlVar,MUA,F.s);
 
             if any(F.B < 0 )  && any(F.B>0)
-                CM=cmocean('-balanced',25,'pivot',0) ; colormap(CM);
+                CM=cmocean('-balanced',25,'pivot',0) ; colormap(gca,CM);
             else
-                CM=cmocean('-balanced',25) ; colormap(CM);
+                CM=cmocean('-balanced',25) ; colormap(gca,CM);
             end
 
             title("Ice upper surface")
@@ -339,7 +339,7 @@ else
             title(cbar,["$\log_{10}(\| \mathbf{v} \|)$","(m/yr)"],Interpreter="latex")
 
             set(gca,'ColorScale','log')
-            CM=cmocean('-ice',15) ; colormap(CM);
+            CM=cmocean('-ice',15) ; colormap(gca,CM);
 
         case {"ubvb","-ubvb-","uv","-uv-"}
 
@@ -362,7 +362,7 @@ else
 
 
             [~,cbar]=PlotMeshScalarVariable(CtrlVar,MUA,F.dhdt);
-            CM=cmocean('-balanced',25,'pivot',0) ; colormap(CM);
+            CM=cmocean('-balanced',25,'pivot',0) ; colormap(gca,CM);
             title(cbar,"(m/a)",Interpreter="latex")
             title(sprintf("$dh/dt$ at t=%g",CtrlVar.time),Interpreter="latex")
             title(cbar,"$(\mathrm{m\,yr^{-1}})$",interpreter="latex")
@@ -477,7 +477,7 @@ else
             set(gca,'ColorScale','log')
             title(cbar,"$-a_b$ (m/yr)",Interpreter="latex")
             title("\textbf{Basal melt rates}",Interpreter="latex",FontSize=16)
-            CM=cmocean('-thermal',20) ; CM(1,:)=[0.9 0.9 0.9]  ; colormap(CM);
+            CM=cmocean('-thermal',20) ; CM(1,:)=[0.9 0.9 0.9]  ; colormap(gca,CM);
 
         otherwise
 
@@ -586,7 +586,7 @@ subtitle(sprintf("$t=%g \\quad  \\Delta t$=%g ",F.time,F.dt),Interpreter="latex"
 
 if  options.BalancedColorMap
     CM=cmocean('-balanced',25,'pivot',0) ; 
-    colormap(CM);
+    colormap(gca,CM);
 end
 
 

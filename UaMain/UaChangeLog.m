@@ -2,6 +2,9 @@
 
 %%
 % 
+% * UaPlots.m (10 December 2026): colour maps are set for the current axes only (colormap(gca,...)), no longer for the whole figure;
+% previously each call reset the colour maps of all axes in the figure, eg of the other tiles of a tiled layout.
+%
 % * UaOptimisationHessianVectorBased.m (10 December 2026): the iteration print-out has a new column "pred" after R, the decrease
 % of J predicted by the quadratic model for the step (the quantity of the Newton-decrement exit criterion), followed by (k/m) if the
 % step counts for that criterion (accepted interior step with pred <= DecrementTolerance; k consecutive such steps of the m required).
