@@ -2,6 +2,46 @@
 
 %%
 % 
+% * LevelSetEquation.m (12 December 2026): with CtrlVar.CalvingLaw.Evaluation="-int-", an empty calving rate at the nodes (c=[]
+% returned by DefineCalving.m) no longer stops the evolution of the level set. With "-int-" the calving rate is evaluated at the
+% integration points (DefineCalvingAtIntegrationPoints.m) and the nodal values are not used, as the default DefineCalving.m states;
+% but an empty c stopped the evolution, so that a front defined this way silently did not move (only the message "Level set is not
+% evolved because calving rate (c) contains nan" was printed). A calving rate containing NaN still stops the evolution (the way of
+% prescribing the level set), as does an empty c with calving rates at the nodes ("-nodes-"), and the message now says which
+% applies. Found by UaTestSuite\Verification\TestLevelSetRotation.m (testCalvingRate).
+%
+% * CtrlVarValidityCheck.m (12 December 2026): the errors for an invalid CtrlVar.Inverse.InvertFor and Regularize.Field now have
+% identifiers (CtrlVarValidityCheck:InvertForInvalid, CtrlVarValidityCheck:RegularizeFieldInvalid) and a message with the value;
+% previously error was called with the intended identifier as its only argument, which MATLAB takes as the message. "-AGlen-" in
+% InvertFor is checked before the validation, so that the helpful message (AGlen inversion no longer supported, use logAGlen) is
+% given rather than "not a valid value". Found by UaTestSuite\Unit\TestCtrlVarValidityCheck.m.
+%
+% * TestInverseHessianEndToEnd.m (12 December 2026): CtrlVar.GroundingFloatingMaskContains="GF nodes only" (was "GF nodes", not one
+% of the allowed values in CtrlVar.MustBe; the same behaviour, as only the other allowed value is tested for).
+%
+% * rLineminUa.m and rLineminUa2.m removed (12 December 2026), with the option CtrlVar.NewtonLineSearch.Method="rLineminUa2" in
+% SSTREAM2dNR2.m (uv) and SSTREAM_TransientImplicit.m (uvh). They were the previous line searches of the Newton solvers, replaced
+% on 15 October 2026 by rLineminUa3.m (the default, same logic, fewer residual evaluations) and NewtonLineSearch.m, and kept for
+% comparison only. Runs with the default line search are not affected.
+%   Also removed: NewtonLineSearch.m (the option CtrlVar.NewtonLineSearch.Method="NewtonLineSearch", with its parameters
+%   CtrlVar.NewtonLineSearch.ArmijoParameter etc. in Ua2D_DefaultParameters.m, and the local function uvLineSearchMerit in
+%   SSTREAM2dNR2.m); CtrlVar.NewtonLineSearch.Method is kept, with the single value "rLineminUa3". And AdaptMesh.m (replaced by
+%   AdaptMesh2025.m, not called anywhere; "clear AdaptMesh" removed from ClearPersistentUaVariables.m).
+%
+% * UaOptimisationHessianVectorBased.m (12 December 2026): two corrections of the exit reason.
+%   (a) At an exact minimum, J cannot decrease further: the steps are rejected (actual and predicted decrease at round-off), the
+%       trust region collapses, and the ConvergenceIterations accepted iterations below the tolerances can never be completed. This
+%       was reported as "trust region collapsed" although the gradient norm was eg 1e-14. Now reported as "converged: gradient norm
+%       (no further decrease of J possible)" if the gradient norm is below GradientTolerance (or "converged: Newton decrement ..."
+%       if the last accepted interior step was below DecrementTolerance), and as a collapse otherwise.
+%   (b) GradientReductionFactor is used only if finite: with the default inf, a gradient norm of exactly zero satisfied
+%       gM<=gM0/inf and gave the exit "gradient reduction factor".
+%   The estimate itself is not affected. Tested by UaTestSuite\Unit\TestOptimisation.m.
+%
+% * Ua2D_DefaultParameters.m (12 December 2026): recommendation added to the description of CtrlVar.Inverse.DataMisfit.dhdt.Method:
+% for gridded dh/dt products, "-blocks-" with blocks of the data resolution is considerably more accurate than "-nodal-integral-"
+% (which remains the default), with the reason.
+%
 % * GetGeometryAndDensities.m (12 December 2026): if neither DefineGeometryAndDensities.m (in the run folder) nor DefineGeometry.m
 % (older interface) is found, the error now says so ("Required input file DefineGeometryAndDensities.m not found in the working
 % directory", identifier Ua2D:InputFileNotFound, as for the other input files), instead of the misleading MATLAB message "Not a

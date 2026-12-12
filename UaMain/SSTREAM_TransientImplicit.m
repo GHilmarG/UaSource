@@ -472,11 +472,8 @@ while true
     % (15 Oct 2026) The residual measures at gamma=0 are calculated from the residual assembled above (frhs, grhs), without a further
     % assembly. (Previously Func(0), ie a further assembly of the same residual.)
     LineSearchMethod="rLineminUa3" ; if isfield(CtrlVar,"NewtonLineSearch") && isfield(CtrlVar.NewtonLineSearch,"Method") ; LineSearchMethod=string(CtrlVar.NewtonLineSearch.Method) ; end
-    if LineSearchMethod=="rLineminUa2"   % the previous implementation, including a further assembly of the residual at gamma=0 (for comparison only)
-        gamma=0 ; [~,UserVar,RunInfo,rForce0,rWork0,D20]=Func(gamma); rBlocks0=[nan nan nan nan] ;
-    else
-        gamma=0 ; [rForce0,rWork0,D20,rBlocks0]=uvhResidualMeasures(CtrlVar,MUA,frhs,grhs,cuvh,Fext0,dub,dvb,dh,dl) ;
-    end
+    % (12 Dec 2026) the option "rLineminUa2" (the previous implementation, with rLineminUa2.m) removed
+    gamma=0 ; [rForce0,rWork0,D20,rBlocks0]=uvhResidualMeasures(CtrlVar,MUA,frhs,grhs,cuvh,Fext0,dub,dvb,dh,dl) ;
 
     % (15 Oct 2026) Optionally, save the state of this iteration (for testing the Jacobian afterwards with TestuvhJacobian.m), or test
     % the Jacobian now. See CtrlVar.uvhSaveNewtonSystem and CtrlVar.uvhTestJacobian in Ua2D_DefaultParameters.m.
@@ -521,27 +518,14 @@ while true
     else
     % (15 Oct 2026) Line search along the Newton direction, selected by CtrlVar.NewtonLineSearch.Method:
     %   "rLineminUa3"      : the logic of rLineminUa2.m, without the unnecessary evaluations of the residual (default)
-    %   "NewtonLineSearch" : backtracking with the Armijo condition (NewtonLineSearch.m)
-    %   "rLineminUa2"      : the previous implementation, including the unnecessary evaluations (for comparison only)
+    % (12 Dec 2026) "NewtonLineSearch" (NewtonLineSearch.m) removed.
+    % (12 Dec 2026) "rLineminUa2" (the previous implementation, with rLineminUa2.m) removed.
     switch LineSearchMethod
-        case "NewtonLineSearch"
-            r0=rForce0 ;
-            Out0=struct("rForce",rForce0,"rWork",rWork0,"D2",D20,"rBlocks",rBlocks0) ;
-            FuncLS=@(g) uvhLineSearchMerit(func,g,dub,dvb,dh,dl) ;
-            [gamma,r,OutLS,BackTrackInfo]=NewtonLineSearch(FuncLS,r0,Out0,-2*r0,CtrlVar) ;
-            rForce=OutLS.rForce ; rWork=OutLS.rWork ; D2=OutLS.D2 ; rBlocks=OutLS.rBlocks ;
-            Du=gamma*dub ; Dv=gamma*dvb ; Dh=gamma*dh ; Dl=gamma*dl ;
-        case {"rLineminUa3","rLineminUa2"}
+        case "rLineminUa3"
             dJdu=frhs(1:MUA.Nnodes); dJdv=frhs(MUA.Nnodes+1:2*MUA.Nnodes); dJdh=frhs(2*MUA.Nnodes+1:3*MUA.Nnodes); dJdl=grhs ;
             Normalisation=Fext0'*Fext0+1000*eps;
-            if LineSearchMethod=="rLineminUa2"
-                r0=func(0,dub,dvb,dh,dl) ;
-                r1=func(1,dub,dvb,dh,dl) ;
-                [gamma,r,Du,Dv,Dh,Dl,BackTrackInfo,rForce,rWork,D2,rBlocks] =rLineminUa2(CtrlVar,UserVar,func,r0,r1,K,L,dub,dvb,dh,dl,dJdu,dJdv,dJdh,dJdl,Normalisation,MUA.M);
-            else
-                r0=rForce0 ;   % from the assembled residual; the residual at gamma=1 is evaluated in rLineminUa3
-                [gamma,r,Du,Dv,Dh,Dl,BackTrackInfo,rForce,rWork,D2,rBlocks] =rLineminUa3(CtrlVar,UserVar,func,r0,NaN,K,L,dub,dvb,dh,dl,dJdu,dJdv,dJdh,dJdl,Normalisation,MUA.M);
-            end
+            r0=rForce0 ;   % from the assembled residual; the residual at gamma=1 is evaluated in rLineminUa3
+            [gamma,r,Du,Dv,Dh,Dl,BackTrackInfo,rForce,rWork,D2,rBlocks] =rLineminUa3(CtrlVar,UserVar,func,r0,NaN,K,L,dub,dvb,dh,dl,dJdu,dJdv,dJdh,dJdl,Normalisation,MUA.M);
         otherwise
             error("SSTREAM_TransientImplicit:LineSearchMethod","Unknown CtrlVar.NewtonLineSearch.Method: %s",LineSearchMethod)
     end

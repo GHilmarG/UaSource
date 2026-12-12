@@ -596,20 +596,10 @@ CtrlVar.LSFAcceptableForceTolerance=1e-10;  % (1 Nov 2026) acceptable tolerance 
 
 
 % (15 Oct 2026) CtrlVar.uvhMinimisationQuantity and CtrlVar.uvMinimisationQuantity have been removed. The uv and uvh solvers always use the force
-% residual as the merit function in the line search (NewtonLineSearch.m). The work residual is still calculated and used in the convergence criteria.
-%% Line search of the uv and uvh Newton-Raphson solvers (NewtonLineSearch.m, 15 Oct 2026)
-CtrlVar.NewtonLineSearch.Method="rLineminUa3";         % line search of the uv and uvh Newton-Raphson solvers: "rLineminUa3" (logic of the previous rLineminUa2.m,
-                                                    % without unnecessary evaluations of the residual), "NewtonLineSearch" (backtracking with the Armijo condition, see
-                                                    % NewtonLineSearch.m; the following parameters apply to this method only), or "rLineminUa2" (previous implementation).
-CtrlVar.NewtonLineSearch.ArmijoParameter=0.25;      % a step gamma is accepted if r(gamma) <= r(0)+ArmijoParameter*gamma*slope(0) (Armijo condition).
-                                                    % With slope(0)=-2 r(0), 0.25 requires the full step to halve r. (1e-4 resulted in more iterations.)
-CtrlVar.NewtonLineSearch.GammaMin=1e-3;             % smallest step length tried
-CtrlVar.NewtonLineSearch.MaxBacktrackingSteps=15;   % maximum number of backtracking steps
-CtrlVar.NewtonLineSearch.Extrapolation=false;       % if true, step lengths larger than one are tried if the full Newton step gives a large reduction
-CtrlVar.NewtonLineSearch.MaxExtrapolationSteps=3;   % maximum number of extrapolation steps
-CtrlVar.NewtonLineSearch.ExtrapolationFactor=2;     % factor by which the step length is increased in each extrapolation step
-CtrlVar.NewtonLineSearch.RefinementSteps=2;         % after backtracking, at most this number of refinement steps (minimum of a parabola) are done, 0 for none
-CtrlVar.NewtonLineSearch.RefinementRatio=0.5;       % a further refinement step is only done if the previous one reduced r at least by this factor
+% residual as the merit function in the line search. The work residual is still calculated and used in the convergence criteria.
+%% Line search of the uv and uvh Newton-Raphson solvers (rLineminUa3.m)
+CtrlVar.NewtonLineSearch.Method="rLineminUa3";         % line search of the uv and uvh Newton-Raphson solvers (rLineminUa3.m). (12 Dec 2026: the
+                                                    % alternatives "rLineminUa2" and "NewtonLineSearch" removed; the field is kept for compatibility)
 CtrlVar.hMinimisationQuantity="Force Residuals";     % used in SSHEET/SIA when solving implicitly for h
 CtrlVar.LSFMinimisationQuantity="Force Residuals";     
 
@@ -1133,6 +1123,14 @@ CtrlVar.Inverse.DataMisfit.uv.Method="-nodal-integral-" ;   % {"-nodal-integral-
 %
 %   In both "-points-" and "-blocks-" the errors are treated as uncorrelated, and there is no normalisation with the area of the
 %   domain: J = 1/2 sum_k (A hdot - d)_k^2/err_k^2, see dhdtObservationMisfit.m.
+%
+%   (12 Dec 2026) Recommendation: for gridded dh/dt products, "-blocks-" with blocks of the data resolution is considerably more
+%   accurate; see CreateDhdtBlockMeasurements.m. The modelled dh/dt involves derivatives of the velocities and the thickness, and
+%   evaluated at points ("-points-", and "-nodal-integral-", which evaluates it at the integration points) its discretisation error
+%   is of the order h^k for elements of degree k (eg 16 % to 2 % of the rms dh/dt for linear elements at 12.5 km to 1.6 km cells, in
+%   a manufactured-solution test). Averaged over a block of side L, the derivative turns into the flux through the block boundary,
+%   and the error is of the order h^(k+1)/L (second order for linear elements). An inversion can otherwise partly fit this
+%   discretisation error. The blocks should be several elements wide. "-nodal-integral-" remains the default.
 %
 CtrlVar.Inverse.DataMisfit.dhdt.Method="-nodal-integral-" ;   % {"-nodal-integral-","-points-","-blocks-"}
 

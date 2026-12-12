@@ -32,8 +32,19 @@ if ~CtrlVar.LevelSetMethod
     return
 end
 
-if any(isnan(F0.c)) || isempty(F0.c)
-    fprintf("Level set is not evolved because calving rate (c) contains nan. \n")
+% (12 Dec 2026) The level set is not evolved if the calving rate at the nodes contains NaN (the way of prescribing the level set,
+% see DefineCalving.m, eg with CtrlVar.LevelSetEvolution="-prescribed-"), or if it is empty and the calving rate is evaluated at the
+% nodes. With CtrlVar.CalvingLaw.Evaluation="-int-" the calving rate is evaluated at the integration points
+% (DefineCalvingAtIntegrationPoints.m), and the nodal values are not used: an empty c is then accepted. (Previously an empty c also
+% stopped the evolution with "-int-", with a message referring to NaN only.)
+CalvingAtIntegrationPoints=isfield(CtrlVar,"CalvingLaw") && isfield(CtrlVar.CalvingLaw,"Evaluation") && contains(CtrlVar.CalvingLaw.Evaluation,"-int-") ;
+if any(isnan(F0.c))
+    fprintf("Level set is not evolved because the calving rate (c) at the nodes contains NaN. \n")
+    LSF=F1.LSF;
+    return
+end
+if isempty(F0.c) && ~CalvingAtIntegrationPoints
+    fprintf("Level set is not evolved because the calving rate (c) at the nodes is empty (and CtrlVar.CalvingLaw.Evaluation is not ""-int-""). \n")
     LSF=F1.LSF;
     return
 end

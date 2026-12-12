@@ -269,12 +269,20 @@ if CtrlVar.InverseRun
     %
     % for example : "-A-C-"  -> "-AGlen-C-"
 
+    % (12 Dec 2026) checked before the validation below, which would otherwise reject "-AGlen-" as not a valid value, so that the
+    % helpful message is given
+    if contains(CtrlVar.Inverse.InvertFor,"-AGlen-")
+        error("CtrlVarValidityCheck:OptionOutdated","The AGlen inversion no longer supported, use logAGlen inversion instead. ")
+    end
+
     [CtrlVar.Inverse.InvertFor,status]=SearchAndReplaceInverseFieldsInCtrlVar(CtrlVar.Inverse.InvertFor);
 
     if ~status
         fprintf(" CtrlVar.Inverse.InvertFor does not appear to have a valid value.\n")
         fprintf(" CtrlVar.Inverse.InvertFor=%s \n",CtrlVar.Inverse.InvertFor)
-        error("CtrlVarValidityCheck:CtrlVar.Inverse.InvertForInvalid")
+        % (12 Dec 2026) with an identifier (previously error("CtrlVarValidityCheck:CtrlVar.Inverse.InvertForInvalid"), which MATLAB
+        % takes as the message, without an identifier)
+        error("CtrlVarValidityCheck:InvertForInvalid","CtrlVar.Inverse.InvertFor=%s is not a valid value.",CtrlVar.Inverse.InvertFor)
     end
 
 
@@ -284,7 +292,8 @@ if CtrlVar.InverseRun
     if ~status
         fprintf(" CtrlVar.Inverse.Regularize.Field does not appear to have a valid value.\n")
         fprintf(" CtrlVar.Inverse.Regularize.Field=%s \n",CtrlVar.Inverse.Regularize.Field);
-        error("CtrlVarValidityCheck:CtrlVar.Inverse.Regularize.Field")
+        % (12 Dec 2026) with an identifier, as above
+        error("CtrlVarValidityCheck:RegularizeFieldInvalid","CtrlVar.Inverse.Regularize.Field=%s is not a valid value.",CtrlVar.Inverse.Regularize.Field)
     end
 
     if strcmpi(CtrlVar.Inverse.DataMisfit.GradientCalculation,"fixpoint")

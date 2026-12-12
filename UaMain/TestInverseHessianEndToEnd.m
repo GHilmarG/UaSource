@@ -738,7 +738,7 @@ CtrlVar.MUA.MassMatrix=true ;
 CtrlVar.SlidingLaw="Weertman" ;
 CtrlVar.GroundingLineTransition.lmin=1 ; if ~isnan(Options.lmin) ; CtrlVar.GroundingLineTransition.lmin=Options.lmin ; end
 CtrlVar.Hh0=0 ;
-CtrlVar.GroundingFloatingMaskContains="GF nodes" ;
+CtrlVar.GroundingFloatingMaskContains="GF nodes only" ;   % (12 Dec 2026) was "GF nodes", not an allowed value (CtrlVar.MustBe); same behaviour
 CtrlVar.InfoLevel=0 ;
 CtrlVar.InfoLevelNonLinIt=0 ;
 

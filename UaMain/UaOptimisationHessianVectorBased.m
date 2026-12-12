@@ -390,7 +390,8 @@ for it=1:CtrlVar.Inverse.Iterations
         fprintf("UaOptimisationHessianVectorBased: converged, predicted decrease of J <= %g for the last %i accepted interior steps (CtrlVar.Inverse.HessianVectorBased.DecrementTolerance). Exiting.\n",Settings.DecrementTolerance,Settings.ConvergenceIterations)
         break
     end
-    if gM<=gM0/Settings.GradientReductionFactor
+    % (12 Dec 2026) only if the factor is finite: with the default inf, a gradient norm of exactly zero satisfied gM<=gM0/inf
+    if isfinite(Settings.GradientReductionFactor) && gM<=gM0/Settings.GradientReductionFactor
         ExitReason="gradient reduction factor" ;
         fprintf("UaOptimisationHessianVectorBased: gradient norm reduced by a factor of %g (CtrlVar.Inverse.HessianVectorBased.GradientReductionFactor). Exiting.\n",Settings.GradientReductionFactor)
         break
@@ -402,8 +403,21 @@ for it=1:CtrlVar.Inverse.Iterations
         break
     end
     if Delta<1e-10*Delta0 || nRejected>=20
-        ExitReason="trust region collapsed" ;
-        fprintf("UaOptimisationHessianVectorBased: trust region collapsed (no acceptable step found). Exiting.\n") ; break
+        % (12 Dec 2026) At an exact minimum, J cannot decrease further: the steps are rejected (actual and predicted decrease at the
+        % level of round-off), the trust region collapses, and the ConvergenceIterations accepted iterations below the tolerances can
+        % never be completed. Reported as converged if the gradient norm is below its tolerance, or if the last accepted interior step
+        % was below the decrement tolerance; otherwise, as before, as a collapse.
+        if Settings.GradientTolerance>0 && gM<=Settings.GradientTolerance
+            ExitReason="converged: gradient norm (no further decrease of J possible)" ;
+            fprintf("UaOptimisationHessianVectorBased: converged, ||g||_G=%g <= %g, and no further decrease of J possible (trust region collapsed). Exiting.\n",gM,Settings.GradientTolerance) ;
+        elseif Settings.DecrementTolerance>0 && nDecrementOK>0
+            ExitReason="converged: Newton decrement (no further decrease of J possible)" ;
+            fprintf("UaOptimisationHessianVectorBased: converged, predicted decrease of J <= %g, and no further decrease of J possible (trust region collapsed). Exiting.\n",Settings.DecrementTolerance) ;
+        else
+            ExitReason="trust region collapsed" ;
+            fprintf("UaOptimisationHessianVectorBased: trust region collapsed (no acceptable step found). Exiting.\n") ;
+        end
+        break
     end
 
     %% (23 Nov 2026) inverse restart file every CtrlVar.Inverse.RestartFileWriteInterval iterations, with the current iterate (the
