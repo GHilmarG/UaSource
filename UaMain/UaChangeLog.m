@@ -2,6 +2,17 @@
 
 %%
 % 
+% * GetGeometryAndDensities.m (12 December 2026): if neither DefineGeometryAndDensities.m (in the run folder) nor DefineGeometry.m
+% (older interface) is found, the error now says so ("Required input file DefineGeometryAndDensities.m not found in the working
+% directory", identifier Ua2D:InputFileNotFound, as for the other input files), instead of the misleading MATLAB message "Not a
+% valid MATLAB file" from nargin. It also notes that the file must be in the run folder: a DefineGeometryAndDensities.m elsewhere
+% on the path is not used.
+%
+% * lsqUaExample.m removed (12 December 2026): an old test of lsqUa.m, not called anywhere, which used the plot function
+% optimplotfirstorderoptUa.m (no longer in the repository). The "Example: lsqUaExample" lines in the help of lsqUa.m and
+% lsqLevenbergMarquardtUa.m removed. (optimplotresnormUa.m, which only lsqUaExample.m used, is kept: it is a plot function users can
+% pass to lsqnonlin.)
+%
 % * Loading objects saved by older versions of Ua (12 December 2026): new function UaUpgradeLoadedObject.m, called from the
 % loadobj methods of the classes saved in restart files. Properties removed since an object was saved are dropped (MATLAB passes
 % such objects to loadobj as structures; without a loadobj they loaded as structures), and fields added since to structure-valued

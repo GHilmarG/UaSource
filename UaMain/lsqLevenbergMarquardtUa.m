@@ -29,10 +29,6 @@ function [x,l,R2,r2,Slope0,dxNorm,dlNorm,residual,g,h,output] = lsqLevenbergMarq
 %  |R0+J dx|^2
 %
 %
-% Example:
-%
-%   lsqUaExample
-%
 %%
 
 

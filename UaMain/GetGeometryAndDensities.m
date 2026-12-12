@@ -51,6 +51,15 @@ if isfile("DefineGeometryAndDensities.m")
     
 else
     
+    % (12 Dec 2026) neither DefineGeometryAndDensities.m in the run folder nor DefineGeometry.m (the older interface): say so, rather
+    % than leaving nargin to fail with the misleading MATLAB message "Not a valid MATLAB file"
+    if exist("DefineGeometry","file")~=2
+        fprintf("-------------  The input-file DefineGeometryAndDensities.m was not found in the working directory (%s).\n",pwd)
+        fprintf("-------------  This input-file is required (or, with the older interface, DefineGeometry.m and DefineDensities.m).\n")
+        fprintf("-------------  Note: DefineGeometryAndDensities.m must be in the run folder; a version elsewhere on the path is not used.\n")
+        error("Ua2D:InputFileNotFound","Required input file DefineGeometryAndDensities.m not found in the working directory (%s).",pwd)
+    end
+    
     nArgs=nargin('DefineGeometry');
     
     switch nArgs
