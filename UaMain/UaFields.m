@@ -114,6 +114,11 @@ classdef UaFields
         GF=[];
         GFInit=[];
 
+        % (11 Dec 2026) Optional source term of the momentum equations, nodal values [fx fy] (MUA.Nnodes x 2, units of stress, kPa),
+        % added to the external forces of the uv and uvh systems (uvSourceForces.m). Empty (default): no source. Intended for
+        % manufactured-solution tests; the source does not depend on the velocities, so the Jacobians are unchanged.
+        uvSource=[];
+
         LSF=[] % Level Set Field
         LSFMask=[];
         LSFnodes=[];
@@ -152,21 +157,10 @@ classdef UaFields
             % such as kHElement), MATLAB passes it as a structure. A UaFields object is then created and the fields that are still
             % properties are copied; fields that no longer exist are dropped. (Returning the structure itself gave the warning
             % MATLAB:class:mustReturnObject.)
-            if isstruct(s)
-                obj=UaFields ;
-                fn=intersect(fieldnames(s),properties(obj)) ;
-                for k=1:numel(fn)
-                    obj.(fn{k})=s.(fn{k}) ;
-                end
-            else
-                obj=s;
-            end
+            % (12 Dec 2026) Done by UaUpgradeLoadedObject.m, as for the other classes saved in restart files, which in addition adds
+            % fields added since to structure-valued properties (eg GF) with their default values.
+            obj=UaUpgradeLoadedObject(s,UaFields) ;
 
-            % Make sure the loaded F
-            % add in here any new modifications
-            if ~isprop(obj,'LSF')
-                obj.LSF=[];
-            end
         end
 
 

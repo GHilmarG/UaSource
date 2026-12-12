@@ -19,6 +19,9 @@ time=CtrlVar.time;
 dt=CtrlVar.dt;
 
 MUA.workers=[]; % saving composites is not supported, MATLAB 2024
+MUA.workersKey=[]; % (12 Dec 2026) the key of the removed worker data
+MUA.dM=[];      % (12 Dec 2026) saving a decomposition object is not supported (loading gives the warning MATLAB:decomposition:LoadNotSupported
+                % and the decomposition of an empty matrix); UpdateMUA.m calculates it again on restart
 
 try
     save(CtrlVar.Inverse.NameOfRestartOutputFile,...

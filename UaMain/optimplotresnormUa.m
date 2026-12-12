@@ -1,4 +1,5 @@
-function stop = optimplotresnorm(~,optimValues,state,varargin)
+function stop = optimplotresnormUa(~,optimValues,state,varargin)
+    % (12 Dec 2026) function name corrected to the file name (was optimplotresnorm, the name of the MATLAB function it is based on)
     % OPTIMPLOTRESNORM Plot value of the norm of residuals at each iteration.
     %
     %   STOP = OPTIMPLOTRESNORM(X,OPTIMVALUES,STATE) plots OPTIMVALUES.resnorm.

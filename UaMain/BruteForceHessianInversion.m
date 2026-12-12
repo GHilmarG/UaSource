@@ -1,7 +1,8 @@
 
 
 %function [p,UserVar,RunInfo]=BruteForceHessianInversion(UserVar,CtrlVar,RunInfo,MUA,func,p0,plb,pub)
- function [p,UserVar,RunInfo]=UaOptimisationHessianEstimate(UserVar,CtrlVar,RunInfo,MUA,func,p,plb,pub)
+ function [p,UserVar,RunInfo]=BruteForceHessianInversion(UserVar,CtrlVar,RunInfo,MUA,func,p,plb,pub)
+% (12 Dec 2026) function name corrected to the file name (was UaOptimisationHessianEstimate)
 
   narginchk(8,8)
 error("no longer used")

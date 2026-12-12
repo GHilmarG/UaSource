@@ -62,4 +62,15 @@ classdef PriorProbabilityDistribution
         end
     end
     
+
+    methods (Static)
+
+        function obj=loadobj(s)
+            % (12 Dec 2026) Objects saved by older versions of Ua: properties removed since are dropped, fields added since to
+            % structure-valued properties are added with their default values (see UaUpgradeLoadedObject.m)
+            obj=UaUpgradeLoadedObject(s,PriorProbabilityDistribution) ;
+        end
+
+    end
+
 end

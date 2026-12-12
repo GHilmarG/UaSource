@@ -2,6 +2,56 @@
 
 %%
 % 
+% * Loading objects saved by older versions of Ua (12 December 2026): new function UaUpgradeLoadedObject.m, called from the
+% loadobj methods of the classes saved in restart files. Properties removed since an object was saved are dropped (MATLAB passes
+% such objects to loadobj as structures; without a loadobj they loaded as structures), and fields added since to structure-valued
+% properties are added, recursively, with their default values (the saved structure replaces the default as a whole, so new fields
+% were missing, eg in PriorProbabilityDistribution.Regularize). New properties and new fields therefore need no code in the classes;
+% only changes of meaning need explicit conversions in loadobj.
+%   - loadobj added to BoundaryConditions.m, UaLagrangeVariables.m, Measurements.m, PriorProbabilityDistribution.m and
+%     InversionValues.m; UaFields.m loadobj now uses UaUpgradeLoadedObject.m. (UaRunInfo.m, with modifyIncomingSerializationContent,
+%     is unchanged.)
+%   - WriteForwardRunRestartFile.m, WriteAdjointRestartFile.m: MUA.dM (the mass-matrix decomposition) and MUA.workersKey are no
+%     longer saved (MUA.workers was already removed). Decomposition objects cannot be saved: loading them gave the warning
+%     MATLAB:decomposition:LoadNotSupported and the decomposition of an empty matrix. UpdateMUA.m calculates it again on restart.
+%   Tested by UaTestSuite\Compatibility\TestLoadOlderObjects.m (synthetic older objects) and TestRestartArchive.m (restart files
+%   written in 2022, 2023 and 2024, read and used with the current code).
+%
+% * Repository clean-up (12 December 2026), from the static checks of UaTestSuite (Static\TestRepositoryHygiene.m,
+% TestCodeAnalysis.m):
+%   - MassContinuityEquation.m removed: obsolete (it raised "no longer used"), its first line did not parse ("edit function ..."),
+%     and its only caller, SSS2dPrognostic.m, is itself not called anywhere. SSS2dPrognostic.m removed as well.
+%   - UaMain/inpoly2_mat.m removed. It was an older copy (27/10/2018) of the function in mesh2d (Mesh2d/poly-test/inpoly2_mat.m,
+%     19/12/2020, with corrected tolerances for points on or very near polygon edges) and, being earlier on the path, was used
+%     instead of it by both UaInpoly2.m and mesh2d's inpoly2.m. Both now use the corrected version; results can differ slightly
+%     for points lying almost exactly on a polygon boundary.
+%   - ll2psn.m: the check for points in the southern hemisphere was any(lat(:))<0, which is always false; now any(lat(:)<0).
+%   - Function names corrected to the file names in BruteForceHessianInversion.m (was UaOptimisationHessianEstimate),
+%     lsqCauchyPointUa.m (was lsqStepUa, the name of another file) and optimplotresnormUa.m (was optimplotresnorm). MATLAB uses
+%     the file names, so calls are not affected.
+%   - Removed files that should not be in the repository: PFF/sPFF.asv (editor autosave), MexFiles/#test.txt# (editor lock file),
+%     and macOS metadata in othercolor (__MACOSX folder, .DS_Store).
+%
+% * Source term of the momentum equations, F.uvSource (11 December 2026): new optional field of UaFields, nodal values [fx fy]
+% (MUA.Nnodes x 2, kPa), empty by default. If given, b=[M*fx ; M*fy] (M the mass matrix, uvSourceForces.m, new) is added to the
+% external forces of the uv system (uvMatrixAssembly.m) and of the uv rows of the uvh system (uvhAssembly.m, with F1.uvSource), and
+% subtracted from the residuals. Being added in these two functions it applies to the vectorised, compiled-kernel and spmd
+% assemblies, without changes to the compiled kernels. The source does not depend on the velocities or the thickness, so the
+% Jacobians are unchanged. Intended for manufactured-solution tests (UaTestSuite\Verification\TestMomentumManufacturedSolution.m).
+% Without a source nothing changes.
+%
+% * DefineFinalReturnedValueOfUserVar.m (11 December 2026): the function name in this default user file is corrected (it was
+% DefineFinalReturnedValueOfUserVa, without the final r). MATLAB uses the file name, so this had no effect on runs, but the code
+% analyser flags the mismatch.
+%
+% * MassContinuityEquationNewtonRaphson.m (11 December 2026): bug fix, the thickness at the start of the time step (F0.h) is no
+% longer overwritten at nodes with fixed thickness (BCs.hFixedNode) by the fixed value for the end of the step. With fixed values
+% that change in time, this made the time derivative zero at those nodes, and through the consistent mass matrix the thickness at
+% the neighbouring nodes was wrong by up to the whole change over the step (eg 19-35 m for a change of 25-30 m in one step in a
+% manufactured-solution test). Fixed values that are constant in time (F0.h already equal to the fixed value) are not affected.
+% Affects the -uv-h- time stepping and other uses of the implicit h solve with fixed thickness. Found with
+% UaTestSuite\Verification\TestMassConservation.m.
+%
 % * UaPlots.m (10 December 2026): colour maps are set for the current axes only (colormap(gca,...)), no longer for the whole figure;
 % previously each call reset the colour maps of all axes in the figure, eg of the other tiles of a tiled layout.
 %

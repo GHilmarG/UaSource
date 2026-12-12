@@ -87,7 +87,7 @@ function [x,y] = ll2psn(lat,lon,varargin)
 % See also: PROJINV, PROJFWD, MINVTRAN, MFWDTRAN, and ROTATEM.
 %% Input checks: 
 assert(nargin>1,'The ll2psn function requires at least two inputs: lat and lon.')
-if any(lat(:))<0
+if any(lat(:)<0)   % (12 Dec 2026) was any(lat(:))<0, which is always false, so the warning below was never given
    warning('You are transforming at least some datapoints that are in the southern hemisphere, but using a north polar stereographic projection.') 
 end
 assert(sum(any(lon>360))==0,'Input longitudes greater than 360 degrees? This seems wrong.')
