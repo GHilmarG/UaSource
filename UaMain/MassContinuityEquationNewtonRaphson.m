@@ -163,7 +163,10 @@ BCsError=0;
 
 % make sure initial point is feasible
 F1.h(BCs1.hFixedNode)=BCs1.hFixedValue;
-F0.h(BCs1.hFixedNode)=BCs1.hFixedValue;
+% (11 Dec 2026) removed: F0.h(BCs1.hFixedNode)=BCs1.hFixedValue; This overwrote the thickness at the start of the time step at
+% nodes with fixed thickness by the value at the end of the step. With fixed values that change in time, the time derivative at
+% those nodes was then zero, and, through the consistent mass matrix, the thickness at the neighbouring nodes was wrong by up to
+% the whole change over the step (found with a manufactured solution, UaTestSuite\Verification\TestMassConservation.m).
 F1.h(BCs1.hPosNode)=CtrlVar.ThickMin; 
 
 

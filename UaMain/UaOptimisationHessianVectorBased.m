@@ -52,6 +52,37 @@ function [p,UserVar,RunInfo]=UaOptimisationHessianVectorBased(UserVar,CtrlVar,Ru
 % is concentrated in a few variables, their weights are increased, so that the step is limited there but not elsewhere. Intended for
 % problems where the quadratic model fails locally, for example close to flotation. M is then also the CG preconditioner.
 %
+% *Exit criteria* (3 Dec 2026, revised 8 Dec 2026). The iteration stops when
+%
+%   (1) the maximum number of (outer) iterations, CtrlVar.Inverse.Iterations, is reached,
+%   (2) the maximum wall-clock time, CtrlVar.Inverse.MaxWallClockTime, is reached,
+%   (3) convergence, gradient norm: the (projected) gradient norm ||g||_G has been at most
+%       CtrlVar.Inverse.HessianVectorBased.GradientTolerance (default 0.1) for the last
+%       CtrlVar.Inverse.HessianVectorBased.ConvergenceIterations (default 3) accepted iterations,
+%   (4) convergence, Newton decrement: the decrease of J predicted by the quadratic model for the step,
+%       pred = -(g's + 1/2 s'Hs), has been at most CtrlVar.Inverse.HessianVectorBased.DecrementTolerance (default 1e-3, in units of
+%       J) for the last ConvergenceIterations accepted iterations, counting only interior steps (CG converged inside the trust
+%       region: not on the trust-region boundary, no negative curvature). For an interior Newton step pred is about half the
+%       squared Newton decrement, g'H^{-1}g/2, an estimate of J-J*; a step limited by the trust region says nothing about convergence
+%       (its predicted decrease is small only because the step is small) and resets the count,
+%   (5) stagnation: J has decreased by less than CtrlVar.Inverse.HessianVectorBased.CostFunctionRelativeTolerance (default 1e-6),
+%       relative to J, over the last CtrlVar.Inverse.HessianVectorBased.CostFunctionToleranceIterations (default 10) accepted
+%       iterations,
+%   (6) the trust region has collapsed (Delta < 1e-10 Delta0, or 20 rejected steps in a row), or
+%   (7) the (projected) gradient norm has been reduced by a factor CtrlVar.Inverse.HessianVectorBased.GradientReductionFactor relative
+%       to its value at the start of this call. (8 Dec 2026) Default inf, ie not used: the reduction relative to the start depends on
+%       the starting point (after a restart with changed hyperparameters it stopped the iteration in the middle of convergence).
+%
+% Rejected steps neither count towards (3) and (4) nor reset their counts. A tolerance of 0 switches the corresponding criterion off.
+% With the Gauss-Newton Hessian and G the Hessian of the prior term, H >= G, so that ||g||_G^2/2 >= g'H^{-1}g/2: the gradient
+% tolerance 0.1 then corresponds to a predicted remaining decrease of J of at most 0.005. The reason for the exit is printed and
+% stored in RunInfo.Inverse.HessianVectorBasedExit (Reason, Iteration, GradNorm, PredictedDecrease, Delta).
+%
+% Previous behaviour: until 8 Dec 2026 criterion (7) used GradientReductionFactor=1e6 and criteria (3) and (4) did not exist
+% (GradientReductionFactor=1e6, GradientTolerance=0, DecrementTolerance=0 restore it); until 3 Dec 2026 criterion (7) used a fixed
+% factor of 1e10 and criterion (5) did not exist (GradientReductionFactor=1e10, CostFunctionRelativeTolerance=0, GradientTolerance=0,
+% DecrementTolerance=0). In a restart run, all criteria refer to the iterations of this call.
+%
 % Settings: CtrlVar.Inverse.Iterations (maximum number of Newton iterations), CtrlVar.Inverse.HessianVectorBased.MaxInnerIterations,
 % CtrlVar.Inverse.HessianVectorBased.InitialTrustRegionRadius (default sqrt(numel(p))), CtrlVar.Inverse.HessianVectorBased.MaxForcingTerm.
 %
@@ -64,7 +95,7 @@ if nargin<10
     InverseFileRestartWriter=[];
 end
 
-Settings=struct("MaxInnerIterations",200,"InitialTrustRegionRadius",[],"MaxForcingTerm",0.1,"Bounds","-projected-","NodalTrustRegionScaling","off","LocalisationFraction",0.01,"LocalisationShare",0.5,"AutoCollapseFactor",1e-2,"AutoActivationRadius",[],"RestrictedPreconditioner","auto");
+Settings=struct("MaxInnerIterations",200,"InitialTrustRegionRadius",[],"MaxForcingTerm",0.1,"Bounds","-projected-","NodalTrustRegionScaling","off","LocalisationFraction",0.01,"LocalisationShare",0.5,"AutoCollapseFactor",1e-2,"AutoActivationRadius",[],"RestrictedPreconditioner","auto","GradientReductionFactor",inf,"CostFunctionRelativeTolerance",1e-6,"CostFunctionToleranceIterations",10,"GradientTolerance",0.1,"DecrementTolerance",1e-3,"ConvergenceIterations",3);   % (8 Dec 2026) GradientReductionFactor 1e6 -> inf; GradientTolerance, DecrementTolerance, ConvergenceIterations new
 if isfield(CtrlVar.Inverse,"HessianVectorBased")
     fn=fieldnames(CtrlVar.Inverse.HessianVectorBased);
     for k=1:numel(fn) ; Settings.(fn{k})=CtrlVar.Inverse.HessianVectorBased.(fn{k}) ; end
@@ -86,7 +117,13 @@ if isempty(Settings.InitialTrustRegionRadius)
 end
 
 G=MUA.G ;
-if isfield(MUA,"dG") && ~isempty(MUA.dG)
+% (5 Dec 2026) The preconditioner of the inner CG iteration (and the gradient norms) needs a solve with G at every CG iteration. With
+% CtrlVar.LinearSolver.Type="PARDISO" this is now done with a PARDISO factorisation of G (Cholesky, "spd"), reused for all solves:
+% with the MATLAB decomposition (CHOLMOD) a solve took about 55 ms for a 5 km mesh (about 10% of the time of an inversion).
+if isfield(CtrlVar,"LinearSolver") && CtrlVar.LinearSolver.Type=="PARDISO" && size(G,1)>=CtrlVar.LinearSolver.PARDISO.MinimumSize
+    FacG=UaPardisoSolve("factor",CtrlVar,G,[],"spd") ;
+    Prec=@(r) UaPardisoSolve("solve",FacG,r) ;
+elseif isfield(MUA,"dG") && ~isempty(MUA.dG)
     Prec=@(r) MUA.dG\r ;
 else
     dG=decomposition(G) ;
@@ -119,6 +156,7 @@ ModelNormCache=StepCache ;                                                  % fo
 gM0=gM;
 Delta=Settings.InitialTrustRegionRadius;
 Delta0=Delta;
+JAccepted=J;   % (3 Dec 2026) J at the start and after each accepted step, for exit criterion (4)
 
 %% RunInfo
 Fields=["Iterations","J","R","I","StepSize","GradNorm","Decrement","Juv","Jhdot","JBobs","InnerIterations","TrustRegionRadius","WeightedVariables","ElapsedTime"];
@@ -139,7 +177,9 @@ else
 end
 
 fprintf("\n +++++++++++ At start of inversion (HessianVectorBased, %s Hessian):  J=%-g  I=%-g  R=%-g  |g|_G=%-g \n",HVPType(CtrlVar),J,fOuts.I,fOuts.R,gM)
-fprintf("\n   It  inner  CG exit           J                I                R            ||g||_G       ||s||_G       Delta        rho")
+% (10 Dec 2026) pred: the decrease of J predicted by the quadratic model for the step; (k/m): the step counts for the decrement
+% criterion (accepted interior step with pred <= DecrementTolerance), k consecutive such steps out of the m required
+fprintf("\n   It  inner  CG exit           J                I                R               pred              ||g||_G       ||s||_G       Delta        rho")
 if isBinversion ; fprintf("          JBobs") ; end
 if Projected ; fprintf("   at bounds") ; end
 if ScalingMode~="off" ; fprintf("  weighted") ; end
@@ -147,6 +187,12 @@ fprintf("      time\n")
 
 nRejected=0;
 tStart=tic;
+% (8 Dec 2026) consecutive accepted iterations meeting the gradient and the decrement criteria, and the reason for the exit
+nGradientOK=0 ;
+nDecrementOK=0 ;
+LastInteriorPred=NaN ;
+ExitReason="maximum number of iterations" ;
+fprintf(" +++++++++++ Exit criteria: ||g||_G <= %g or predicted decrease <= %g (interior steps) for %i accepted iterations; J decreased by less than %g (relative) over %i accepted iterations; gradient reduced by %g; %i iterations\n",Settings.GradientTolerance,Settings.DecrementTolerance,Settings.ConvergenceIterations,Settings.CostFunctionRelativeTolerance,Settings.CostFunctionToleranceIterations,Settings.GradientReductionFactor,CtrlVar.Inverse.Iterations) ;
 
 % (15 November 2026) Nodal scaling of the trust region: ||s||_M <= Delta with M = G + diag(w). The weights w are zero to begin with,
 % and are increased at the few variables where the quadratic model has failed (where the actual change in the gradient differs most
@@ -199,6 +245,7 @@ else
     fprintf(" +++++++++++ Initial trust-region radius Delta=%-g\n",Delta)
 end
 
+it=0 ;   %#ok<NASGU> (8 Dec 2026) defined also if no iteration is done (CtrlVar.Inverse.Iterations=0), for the exit information
 for it=1:CtrlVar.Inverse.Iterations
 
     %% approximate solution of the Newton system, Steihaug-Toint
@@ -283,18 +330,39 @@ for it=1:CtrlVar.Inverse.Iterations
     if Accepted
         gMold=gM ; [gModel,ModelNormCache]=GradientNorm(pt,g+Hs,G,Prec,plb,pub,Projected,ModelNormCache) ;   % norm of the gradient predicted by the model
         p=pt ; J=Jt ; g=gt(:) ; fOuts=fOutst ; Fx=Fxt ;
+        JAccepted(end+1)=J ;   %#ok<AGROW> (one number per iteration)
         [gM,NormCache]=GradientNorm(p,g,G,Prec,plb,pub,Projected,NormCache);
         etaNew=abs(gM-gModel)/max(gMold,realmin) ;                         % Eisenstat-Walker choice 1
         phi=(1+sqrt(5))/2 ;
         if eta^phi>0.1 ; etaNew=max(etaNew,eta^phi) ; end                  % safeguard
         eta=min(max(etaNew,1e-6),Settings.MaxForcingTerm) ;
         nRejected=0;
+        % (8 Dec 2026) counts for the convergence criteria (3) and (4); TRLimited refers to the step just taken
+        if gM<=Settings.GradientTolerance
+            nGradientOK=nGradientOK+1 ;
+        else
+            nGradientOK=0 ;
+        end
+        if ~TRLimited
+            LastInteriorPred=pred ;
+        end
+        if ~TRLimited && pred<=Settings.DecrementTolerance
+            nDecrementOK=nDecrementOK+1 ;
+        else
+            nDecrementOK=0 ;
+        end
     else
         nRejected=nRejected+1;
     end
 
     [~,~,JBobs]=IndividualCostTerms(fOuts);
-    fprintf("%5i  %5i  %-10s %15.10g  %15.10g  %15.10g  %11.4g  %11.4g  %11.4g  %9.4f",It0+it,cgInfo.Iterations,cgInfo.Exit,J,fOuts.I,fOuts.R,gM,sG,Delta,rho)
+    % (10 Dec 2026) the predicted decrease of the step, and whether it counts for the decrement criterion (4)
+    if Accepted && ~TRLimited && Settings.DecrementTolerance>0 && pred<=Settings.DecrementTolerance
+        PredMark=sprintf("(%i/%i)",nDecrementOK,Settings.ConvergenceIterations) ;
+    else
+        PredMark="" ;
+    end
+    fprintf("%5i  %5i  %-10s %15.10g  %15.10g  %15.10g  %11.4g %-7s  %11.4g  %11.4g  %11.4g  %9.4f",It0+it,cgInfo.Iterations,cgInfo.Exit,J,fOuts.I,fOuts.R,pred,PredMark,gM,sG,Delta,rho)
     if isBinversion ; fprintf("  %15.10g",JBobs) ; end
     if Projected ; fprintf("  %10i",sum(p<=plb | p>=pub)) ; end
     if ScalingMode~="off" ; fprintf("  %8i",sum(w>0)) ; end
@@ -309,13 +377,47 @@ for it=1:CtrlVar.Inverse.Iterations
 
     %% exit criteria
     if isfield(CtrlVar.Inverse,"MaxWallClockTime") && toc(tStart)>CtrlVar.Inverse.MaxWallClockTime
+        ExitReason="maximum wall-clock time" ;
         fprintf("UaOptimisationHessianVectorBased: maximum wall-clock time (%g s) reached. Exiting.\n",CtrlVar.Inverse.MaxWallClockTime) ; break
     end
-    if gM<=1e-10*gM0
-        fprintf("UaOptimisationHessianVectorBased: gradient norm reduced by a factor of 1e10. Exiting.\n") ; break
+    if Settings.GradientTolerance>0 && nGradientOK>=Settings.ConvergenceIterations
+        ExitReason="converged: gradient norm" ;
+        fprintf("UaOptimisationHessianVectorBased: converged, ||g||_G <= %g for the last %i accepted iterations (CtrlVar.Inverse.HessianVectorBased.GradientTolerance). Exiting.\n",Settings.GradientTolerance,Settings.ConvergenceIterations)
+        break
+    end
+    if Settings.DecrementTolerance>0 && nDecrementOK>=Settings.ConvergenceIterations
+        ExitReason="converged: Newton decrement" ;
+        fprintf("UaOptimisationHessianVectorBased: converged, predicted decrease of J <= %g for the last %i accepted interior steps (CtrlVar.Inverse.HessianVectorBased.DecrementTolerance). Exiting.\n",Settings.DecrementTolerance,Settings.ConvergenceIterations)
+        break
+    end
+    % (12 Dec 2026) only if the factor is finite: with the default inf, a gradient norm of exactly zero satisfied gM<=gM0/inf
+    if isfinite(Settings.GradientReductionFactor) && gM<=gM0/Settings.GradientReductionFactor
+        ExitReason="gradient reduction factor" ;
+        fprintf("UaOptimisationHessianVectorBased: gradient norm reduced by a factor of %g (CtrlVar.Inverse.HessianVectorBased.GradientReductionFactor). Exiting.\n",Settings.GradientReductionFactor)
+        break
+    end
+    nJ=Settings.CostFunctionToleranceIterations ;
+    if numel(JAccepted)>nJ && JAccepted(end-nJ)-JAccepted(end)<=Settings.CostFunctionRelativeTolerance*abs(JAccepted(end))
+        ExitReason="stagnation: relative change of J" ;
+        fprintf("UaOptimisationHessianVectorBased: J decreased by less than %g (relative) over the last %i accepted iterations (CtrlVar.Inverse.HessianVectorBased.CostFunctionRelativeTolerance). Exiting.\n",Settings.CostFunctionRelativeTolerance,nJ)
+        break
     end
     if Delta<1e-10*Delta0 || nRejected>=20
-        fprintf("UaOptimisationHessianVectorBased: trust region collapsed (no acceptable step found). Exiting.\n") ; break
+        % (12 Dec 2026) At an exact minimum, J cannot decrease further: the steps are rejected (actual and predicted decrease at the
+        % level of round-off), the trust region collapses, and the ConvergenceIterations accepted iterations below the tolerances can
+        % never be completed. Reported as converged if the gradient norm is below its tolerance, or if the last accepted interior step
+        % was below the decrement tolerance; otherwise, as before, as a collapse.
+        if Settings.GradientTolerance>0 && gM<=Settings.GradientTolerance
+            ExitReason="converged: gradient norm (no further decrease of J possible)" ;
+            fprintf("UaOptimisationHessianVectorBased: converged, ||g||_G=%g <= %g, and no further decrease of J possible (trust region collapsed). Exiting.\n",gM,Settings.GradientTolerance) ;
+        elseif Settings.DecrementTolerance>0 && nDecrementOK>0
+            ExitReason="converged: Newton decrement (no further decrease of J possible)" ;
+            fprintf("UaOptimisationHessianVectorBased: converged, predicted decrease of J <= %g, and no further decrease of J possible (trust region collapsed). Exiting.\n",Settings.DecrementTolerance) ;
+        else
+            ExitReason="trust region collapsed" ;
+            fprintf("UaOptimisationHessianVectorBased: trust region collapsed (no acceptable step found). Exiting.\n") ;
+        end
+        break
     end
 
     %% (23 Nov 2026) inverse restart file every CtrlVar.Inverse.RestartFileWriteInterval iterations, with the current iterate (the
@@ -329,6 +431,13 @@ for it=1:CtrlVar.Inverse.Iterations
 end
 
 fprintf("\n +++++++++++ At end of inversion (HessianVectorBased):  J=%-g  I=%-g  R=%-g  |g|_G=%-g \n",J,fOuts.I,fOuts.R,gM)
+% (8 Dec 2026) reason for the exit, and the state at the exit
+RunInfo.Inverse.HessianVectorBasedExit.Reason=ExitReason ;
+RunInfo.Inverse.HessianVectorBasedExit.Iteration=It0+it ;
+RunInfo.Inverse.HessianVectorBasedExit.GradNorm=gM ;
+RunInfo.Inverse.HessianVectorBasedExit.PredictedDecrease=LastInteriorPred ;
+RunInfo.Inverse.HessianVectorBasedExit.Delta=Delta ;
+fprintf(" +++++++++++ Exit: %s (iteration %i, ||g||_G=%-g, last interior predicted decrease=%-g, Delta=%-g)\n",ExitReason,It0+it,gM,LastInteriorPred,Delta)
 if Projected
     fprintf(" +++++++++++ factorisations of G restricted to the free variables: %i (CG steps), %i (gradient norms)\n",StepCache.nFactorisations,NormCache.nFactorisations+ModelNormCache.nFactorisations)
 end

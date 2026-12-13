@@ -31,18 +31,12 @@ L=Blocks.L ;
 if isempty(L) ; g=[] ; else ; g=zeros(size(L,1),m) ; end
 
 % 1) W = xi V
-W=SolveK(Blocks,Blocks.K,L,-Blocks.Fp*V,g,CtrlVar,Blocks.dA) ;
+W=SolveK(Blocks,Blocks.K,L,-(Blocks.Fp*V),g,CtrlVar,Blocks.dA) ;   % (5 Dec 2026) brackets: -Blocks.Fp*V forms -Fp explicitly before the product
 
 % 2)
 A=Blocks.Kqq*W+Blocks.Kpq'*V ;
 if isfield(Blocks,"KqqAG") && ~isempty(Blocks.KqqAG)
     A=A+Blocks.KqqAG'*(Blocks.Kqqw.*(Blocks.KqqAG*W)) ;   % dh/dt part of K_qq in factored form (16 Nov 2026)
-end
-if isfield(Blocks,"CLevelW") && ~isempty(Blocks.CLevelW)
-    % (25 Nov 2026) rank-one Hessian of the prior on the area mean of log10(C), w w'/sigma^2, see CLevelPrior.m (added below to Hv)
-    CLevelUsed=true;
-else
-    CLevelUsed=false;
 end
 if isfield(Blocks,"KqqCorrU") && ~isempty(Blocks.KqqCorrU)
     % (23 Nov 2026) spatially correlated velocity errors: -A K^{-1} A applied to the u and v parts, see CorrelatedPointDataMisfit.m
@@ -60,11 +54,7 @@ else
 end
 
 % 4)
-HV=-Blocks.Fp'*Y+Blocks.Kpq*W+Blocks.Kpp*V ;
-if CLevelUsed
-    iC=Blocks.CLevelOffset+(1:numel(Blocks.CLevelW)) ;
-    HV(iC,:)=HV(iC,:)+Blocks.CLevelW*((Blocks.CLevelW'*V(iC,:))/Blocks.CLevelSigma^2) ;
-end
+HV=-(Blocks.Fp'*Y)+Blocks.Kpq*W+Blocks.Kpp*V ;   % (5 Dec 2026) brackets: -Blocks.Fp'*Y is evaluated as (-(Fp'))*Y, which forms -Fp' explicitly (88 ms per call for a 5 km mesh, now about 1 ms)
 
 end
 

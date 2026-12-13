@@ -596,20 +596,10 @@ CtrlVar.LSFAcceptableForceTolerance=1e-10;  % (1 Nov 2026) acceptable tolerance 
 
 
 % (15 Oct 2026) CtrlVar.uvhMinimisationQuantity and CtrlVar.uvMinimisationQuantity have been removed. The uv and uvh solvers always use the force
-% residual as the merit function in the line search (NewtonLineSearch.m). The work residual is still calculated and used in the convergence criteria.
-%% Line search of the uv and uvh Newton-Raphson solvers (NewtonLineSearch.m, 15 Oct 2026)
-CtrlVar.NewtonLineSearch.Method="rLineminUa3";         % line search of the uv and uvh Newton-Raphson solvers: "rLineminUa3" (logic of the previous rLineminUa2.m,
-                                                    % without unnecessary evaluations of the residual), "NewtonLineSearch" (backtracking with the Armijo condition, see
-                                                    % NewtonLineSearch.m; the following parameters apply to this method only), or "rLineminUa2" (previous implementation).
-CtrlVar.NewtonLineSearch.ArmijoParameter=0.25;      % a step gamma is accepted if r(gamma) <= r(0)+ArmijoParameter*gamma*slope(0) (Armijo condition).
-                                                    % With slope(0)=-2 r(0), 0.25 requires the full step to halve r. (1e-4 resulted in more iterations.)
-CtrlVar.NewtonLineSearch.GammaMin=1e-3;             % smallest step length tried
-CtrlVar.NewtonLineSearch.MaxBacktrackingSteps=15;   % maximum number of backtracking steps
-CtrlVar.NewtonLineSearch.Extrapolation=false;       % if true, step lengths larger than one are tried if the full Newton step gives a large reduction
-CtrlVar.NewtonLineSearch.MaxExtrapolationSteps=3;   % maximum number of extrapolation steps
-CtrlVar.NewtonLineSearch.ExtrapolationFactor=2;     % factor by which the step length is increased in each extrapolation step
-CtrlVar.NewtonLineSearch.RefinementSteps=2;         % after backtracking, at most this number of refinement steps (minimum of a parabola) are done, 0 for none
-CtrlVar.NewtonLineSearch.RefinementRatio=0.5;       % a further refinement step is only done if the previous one reduced r at least by this factor
+% residual as the merit function in the line search. The work residual is still calculated and used in the convergence criteria.
+%% Line search of the uv and uvh Newton-Raphson solvers (rLineminUa3.m)
+CtrlVar.NewtonLineSearch.Method="rLineminUa3";         % line search of the uv and uvh Newton-Raphson solvers (rLineminUa3.m). (12 Dec 2026: the
+                                                    % alternatives "rLineminUa2" and "NewtonLineSearch" removed; the field is kept for compatibility)
 CtrlVar.hMinimisationQuantity="Force Residuals";     % used in SSHEET/SIA when solving implicitly for h
 CtrlVar.LSFMinimisationQuantity="Force Residuals";     
 
@@ -703,6 +693,7 @@ CtrlVar.LinearSolver.PARDISO.BackwardErrorTolerance=1e-12;   % (24 Nov 2026) if 
                                                           % (nonsymmetric systems), and if that does not help, decomposition is used instead.
                                                           % Replaces ResidualTolerance (relative residual, 1e-10), which is not scale invariant
                                                           % and could not be reached for badly scaled systems by any solver (see UaPardisoSolve.m)
+CtrlVar.LinearSolver.PARDISO.CheckAllSolves=false;   % (5 Dec 2026) if false, the backward error is checked for the first solve with each factorisation only (see UaPardisoSolve.m)
 CtrlVar.LinearSolver.PARDISO.MinimumSize=10000;          % systems with fewer unknowns are solved with mldivide (the analysis by PARDISO would cost
                                                           % more than it saves); diagonal systems are always solved directly
 CtrlVar.LinearSolver.PARDISO.StructuralPattern=true;     % use the structural sparsity pattern of the mesh (MUA.uvAssemblyPattern,
@@ -970,8 +961,8 @@ CtrlVar.StandartOutToLogfile=false ; % if true standard output is directed to a 
 % 
 % The gradient calculation is exact, well as exact as a numerical method can be expected to be exact.
 %
-% The Hessian of the regularization term is exact, but the Hessian of the misfit term is approximated (see details in the Ua
-% Compendium)
+% The Hessian (when used) can be either "-full-" (ie all terms included) or "-GN-" which is the Gauss-Newton Hessian (only pos-def
+% terms included, second-order terms of the forward model not included)
 %
 % The Optimisation step in the inversion can then be done using either the Matlab Optimisation toolbox, or an some Ua Optimisation
 % routines.
@@ -988,7 +979,7 @@ CtrlVar.Inverse.MinimisationMethodOptions=[...
     "-MatlabOptimisation-HessianBased-"; ...         % Hessian-based, MATLAB toolbox
     "-UaOptimisation-GradientBased-"; ...            % gradient-based, Ua Optimisation toolbox
     "-UaOptimisation-HessianBased-"; ...             % Hessian-based, Ua Optimisation toolbox
-    "-UaOptimisation-HessianVectorBased-"     ];     % inexact Newton (Hessian-vector products) with preconditioned CG and a trust region, Ua Optimisation toolbox
+    "-UaOptimisation-HessianVectorBased-"     ];     % Hessian-vector products with preconditioned CG and a trust region, Ua Optimisation toolbox
    
 % If a Hessian-based Optimisation is used, the the expressions for the Hessians can be selected as follows:
 
@@ -1008,10 +999,10 @@ CtrlVar.Inverse.HessianCalculationOptions=[...
 % HessianMultiplyHVP.m. The Hessian is then never formed. The Hessian-vector products are calculated by HessianVectorProduct.m, from
 % the sparse blocks assembled by AssembleHessianBlocks.m, and are also used by CtrlVar.Inverse.MinimisationMethod="-UaOptimisation-HessianVectorBased-".
 %
-%   CtrlVar.Inverse.HVP.Type="-GN-"   : Gauss-Newton Hessian (positive semi-definite), default
-%   CtrlVar.Inverse.HVP.Type="-full-" : full Hessian (all second-order terms), in general indefinite
-%
-CtrlVar.Inverse.HVP.Type="-GN-" ;
+%   CtrlVar.Inverse.HVP.Type="-GN-"   : Gauss-Newton Hessian (positive semi-definite)
+%   CtrlVar.Inverse.HVP.Type="-full-" : full Hessian (all second-order terms), in general indefinite, default (8 Dec 2026)
+
+CtrlVar.Inverse.HVP.Type="-full-" ;
 
 % (15 November 2026) Settings for CtrlVar.Inverse.MinimisationMethod="-UaOptimisation-HessianVectorBased-" (see UaOptimisationHessianVectorBased.m):
 % inexact Newton with Hessian-vector products, the Newton system solved approximately with conjugate gradients preconditioned with the
@@ -1020,15 +1011,19 @@ CtrlVar.Inverse.HVP.Type="-GN-" ;
 CtrlVar.Inverse.HessianVectorBased.MaxInnerIterations=200;     % maximum number of CG iterations for each Newton step
 CtrlVar.Inverse.HessianVectorBased.InitialTrustRegionRadius=[];   % initial trust-region radius in the G norm. Default (empty): sqrt(number of parameters)
 CtrlVar.Inverse.HessianVectorBased.MaxForcingTerm=0.1;          % upper limit of the relative tolerance of the inner CG iteration (Eisenstat-Walker forcing term). (16 Nov 2026) 0.5 -> 0.1: Hessian-vector products are cheap compared with the work done once per Newton step
+CtrlVar.Inverse.HessianVectorBased.GradientReductionFactor=inf;         % (3 Dec 2026) exit if the gradient norm ||g||_G has been reduced by this factor relative to the start of the call (previously fixed at 1e10). (8 Dec 2026) default 1e6 -> inf, ie not used
+CtrlVar.Inverse.HessianVectorBased.GradientTolerance=0.1;              % (8 Dec 2026) converged if ||g||_G <= GradientTolerance for the last ConvergenceIterations accepted iterations (0: not used)
+CtrlVar.Inverse.HessianVectorBased.DecrementTolerance=1e-3;            % (8 Dec 2026) converged if the predicted decrease of J (about half the squared Newton decrement) is <= DecrementTolerance for the last ConvergenceIterations accepted interior steps (units of J; 0: not used)
+CtrlVar.Inverse.HessianVectorBased.ConvergenceIterations=3;            % (8 Dec 2026) number of consecutive accepted iterations for the two convergence criteria above
+CtrlVar.Inverse.HessianVectorBased.CostFunctionRelativeTolerance=1e-6;  % (3 Dec 2026) exit if J has decreased by less than this (relative to J) over the last ...
+CtrlVar.Inverse.HessianVectorBased.CostFunctionToleranceIterations=10;  % ... this number of accepted iterations. CostFunctionRelativeTolerance=0 switches this off.
 CtrlVar.Inverse.HessianVectorBased.Bounds="-projected-";         % "-projected-": bounds imposed explicitly (projected Newton, no box transform), or "-BoxTransform-"
 CtrlVar.Inverse.HessianVectorBased.NodalTrustRegionScaling="off";  % "off", "on" or "auto" (experimental): trust region ||s||_M<=Delta with M=G+diag(w), the weights w increased where the model fails locally (eg close to flotation). "auto": switched on once the trust region has collapsed
 CtrlVar.Inverse.HessianVectorBased.AutoCollapseFactor=1e-2;    % "auto": the trust region is considered collapsed if Delta < AutoCollapseFactor * (largest Delta in the run)
 CtrlVar.Inverse.HessianVectorBased.AutoActivationRadius=[];    % "auto": at activation Delta is set to AutoActivationRadius * (largest Delta in the run), [] keeps Delta (default, 16 Nov 2026: faster in the nx50 tests)
 CtrlVar.Inverse.HessianVectorBased.RestrictedPreconditioner="auto";   % with variables at bounds: "exact" (factorise G restricted to the free variables), "approximate" (restriction of the factorisation of G), "auto" (approximate if at most 5% of the variables are at bounds)
 
-% (16 Nov 2026) Maximum wall-clock time (seconds) of the inverse iterations, for -UaOptimisation-GradientBased- and -UaOptimisation-HessianVectorBased-.
-% The inversion stops after the first iteration that ends after this time. The wall-clock time at the end of each iteration (from the
-% start of the inverse iterations of the run) is stored in RunInfo.Inverse.ElapsedTime.
+
 CtrlVar.Inverse.MaxWallClockTime=inf;
 CtrlVar.Inverse.HessianVectorBased.LocalisationFraction=0.01;    % model failure considered local if this fraction of the variables accounts for more than LocalisationShare of the gradient mismatch
 CtrlVar.Inverse.HessianVectorBased.LocalisationShare=0.5;
@@ -1128,6 +1123,14 @@ CtrlVar.Inverse.DataMisfit.uv.Method="-nodal-integral-" ;   % {"-nodal-integral-
 %
 %   In both "-points-" and "-blocks-" the errors are treated as uncorrelated, and there is no normalisation with the area of the
 %   domain: J = 1/2 sum_k (A hdot - d)_k^2/err_k^2, see dhdtObservationMisfit.m.
+%
+%   (12 Dec 2026) Recommendation: for gridded dh/dt products, "-blocks-" with blocks of the data resolution is considerably more
+%   accurate; see CreateDhdtBlockMeasurements.m. The modelled dh/dt involves derivatives of the velocities and the thickness, and
+%   evaluated at points ("-points-", and "-nodal-integral-", which evaluates it at the integration points) its discretisation error
+%   is of the order h^k for elements of degree k (eg 16 % to 2 % of the rms dh/dt for linear elements at 12.5 km to 1.6 km cells, in
+%   a manufactured-solution test). Averaged over a block of side L, the derivative turns into the flux through the block boundary,
+%   and the error is of the order h^(k+1)/L (second order for linear elements). An inversion can otherwise partly fit this
+%   discretisation error. The blocks should be several elements wide. "-nodal-integral-" remains the default.
 %
 CtrlVar.Inverse.DataMisfit.dhdt.Method="-nodal-integral-" ;   % {"-nodal-integral-","-points-","-blocks-"}
 
@@ -2368,18 +2371,20 @@ CtrlVar.LevelSetPhase="" ;
 % the active-set method.
 %
 
+% (7 Dec 2026): New default for "getting rid" of the ice downstream of the calving front it to use the thickness constraints
+% (active-set method) alone. Previously, it was using both the thickness constraints and automatically apply mass balance feedback
+% as well. The new default is conceptually simpler and numerically robust. 
+
+CtrlVar.LevelSetMethodThicknessConstraints=true;           % 1) This uses the active-set method, done as a part of the active set approach.
+                                                           % Note: For this be used one must also set  CtrlVar.ThicknessConstraints=1  
 
 
-CtrlVar.LevelSetMethodThicknessConstraints=1;           % 1) This uses the active-set method, done as a part of the active set approach.
-                                                        % Note: For this be used one must also set  CtrlVar.ThicknessConstraints=1  
-
-
-CtrlVar.LevelSetMethodAutomaticallyApplyMassBalanceFeedback=1; % 2) Here an additional mass-balance term, ab,  on the form:
+CtrlVar.LevelSetMethodAutomaticallyApplyMassBalanceFeedback=false; % 2) Here an additional mass-balance term, ab,  on the form:
                                                                %         ab =  a1*(h-hmin)+a3*(hint-hmin).^3)
                                                                % is added. This is quite similar to the "penalty method", 
                                                                % but the thickness  penalty method does not have to be activated as
                                                                % well (ie no need to set  CtrlVar.ThicknessPenalty=1;  as well).
-CtrlVar.LevelSetMethodMassBalanceFeedbackCoeffLin=-1;          % a1 in the above equation for ab. Has units of inverse time. By increasing (greater negative) the value, 
+CtrlVar.LevelSetMethodMassBalanceFeedbackCoeffLin=-1;          % a1 in the above equation for ab. By increasing (greater negative) the value, 
                                                                % the time it takes to melt the ice downstream of the calving front is reduced.
                                                                % Experience from modeling Greenland and Antarctica (using units
                                                                % year and meters) suggest using -10 as a value, ie the default
@@ -2769,6 +2774,9 @@ CtrlVar.ATSdtMin=1e-6           ;   % minimum time step size (ie dt) set by the 
 CtrlVar.ATStimeStepFactorUp=1.5 ;   % when time step is increased, it is increased by this factor
 CtrlVar.ATStimeStepFactorDown=5  ;  % when time step is decreased, it is decreased by this factor
 CtrlVar.ATStimeStepFactorDownNOuvhConvergence=10 ;  % when NR uvh iteration does not converge, the time step is decreased by this factor
+CtrlVar.ATSReduceTimeStepAfterAcceptedStagnation=true ;  % (6 Dec 2026) reduce the time step after a uvh solve accepted after stagnating (rForce above the desired,
+                                                         % but below the acceptable tolerances), see AdaptiveTimeSteppingIterationBased.m
+CtrlVar.ATStimeStepFactorDownAfterAcceptedStagnation=2 ; % (6 Dec 2026) ... by this factor
 CtrlVar.ATSintervalUp=5 ;           % number of iterations between considering increasing dt
 CtrlVar.ATSintervalDown=3 ;         % number of iterations between considering decreasing dt 
 CtrlVar.ATSTargetIterations=7;      % if number of non-lin iterations has been less than ATSTargetIterations for
@@ -2848,6 +2856,25 @@ CtrlVar.MassBalanceGeometryFeedback=0;  % If the mass balance depends on geometr
                                         %  CtrlVar.MassBalanceGeometryFeedback=0
                                         %  as doing so avoids calls to DefineMassBalance.m within the non-lin loop.
                                         %
+
+%% Basal melt due to frictional heating (7 Dec 2026)
+%
+% If CtrlVar.BasalFrictionalMelt.isOn=true, the basal melt rate due to frictional heating at the bed,
+%
+%   a_w = Fraction * StressToPa * (tau_bx*u_b + tau_by*v_b) / (rho * LatentHeat)     (ice-equivalent thickness per time)
+%
+% is included in the mass balance (a = a_s + a_b - a_w), evaluated within the uvh assembly at the integration points from the current
+% velocities and the basal drag (BasalDrag.m, any sliding law), together with its exact derivatives with respect to u, v and h, which
+% enter the uvh Jacobian. The user does not need to (and should not) include this term in DefineMassBalance.m. Floating ice has no
+% basal drag and therefore no frictional melt; the grounding-line transition is that of the basal drag. All of the frictional heat
+% (times Fraction) is assumed to melt ice, ie a temperate bed is assumed, without geothermal heat flux or conduction into the ice.
+% Implemented in the fully implicit uvh solver (-uvh-) and in the h solver of the semi-implicit -uv-h- time integration (vectorised and
+% compiled), and in the inverse problem with dh/dt data for A, B and C (gradient and Gauss-Newton Hessian, also compiled; not in the
+% curvature terms of the full Hessian). Nodal values for output in F.aw.
+CtrlVar.BasalFrictionalMelt.isOn=false ;
+CtrlVar.BasalFrictionalMelt.LatentHeat=3.34e5 ;   % latent heat of fusion of ice, J/kg
+CtrlVar.BasalFrictionalMelt.StressToPa=1000 ;     % factor converting the stress units of Ua to Pa (default units: stresses in kPa)
+CtrlVar.BasalFrictionalMelt.Fraction=1 ;          % fraction of the frictional heat used for melting
 CtrlVar.MustBe.MassBalanceGeometryFeedback = [0 3] ;
 % (31 Oct 2026) CtrlVar.MassBalance.Evaluation has been removed: the mass balance is always evaluated at the nodes (evaluation at
 % integration points, "-int-", is no longer available; see CtrlVarValidityCheck.m).
@@ -3042,6 +3069,8 @@ CtrlVar.hMatrixAssembly.CompiledKernel=false;     % (31 Oct 2026) If true, the h
                                                   % MassContinuityEquation.m) uses the compiled element-based kernel in UaSource/UaCompiled, in the same way as
                                                   % CtrlVar.uvhMatrixAssembly.CompiledKernel for the uvh assembly. Results are the same to round-off. Not used if
                                                   % the matrix dFdt is requested (stability analysis). See UaCompiled/README.md.
+CtrlVar.InverseMatrixAssembly.CompiledKernel=false;   % (5 Dec 2026) compiled kernels for the blocks of the Hessian of the inverse problem (Jqq, dFuvdA, dFuvdC, ...;
+                                                      % see UaCompiled/InverseKernelCompiled.m, built with BuildUaCompiled.m)
 CtrlVar.OnlyCalcBasalDragAndEffectiveViscosity=false ;
 CtrlVar.DevelopmentVersion=false ; % Internal variable, always set to false
 % (unless you want to use some untried, untested and unfinished features....)

@@ -58,8 +58,21 @@ kHe=IntegrationPointkH(CtrlVar,MUA,F) ;   % (2 Nov 2026) kH=1/l at the integrati
 %%
 
 
+% (5 Dec 2026) compiled kernel, if CtrlVar.InverseMatrixAssembly.CompiledKernel=true (see UaCompiled/InverseKernelCompiled.m); q, muk
+% and V0 as below (zeros if not used)
+if exist("InverseKernelCompiled","file")==2 && isfield(CtrlVar,"InverseMatrixAssembly") && isfield(CtrlVar.InverseMatrixAssembly,"CompiledKernel") && CtrlVar.InverseMatrixAssembly.CompiledKernel
+    z=zeros(MUA.Nnodes,1) ;
+    qk=z ; if SlidingLawCode(CtrlVar.SlidingLaw)==2 ; qk=F.q ; end
+    mukk=z ; if ~isempty(F.muk) ; mukk=F.muk ; end
+    V0k=z ; if ~isempty(F.V0) ; V0k=F.V0 ; end
+    [ok,X]=InverseKernelCompiled("dFuvdC",CtrlVar,MUA,{F.h,F.ub,F.vb,F.C,F.m,qk,mukk,V0k,F.B,F.S,F.rho,kHe,F.rhow,F.g}) ;
+    if ok
+        KdFuvdC=[AssembleNodalBlock(MUA,X{1},"RowCol") ; AssembleNodalBlock(MUA,X{2},"RowCol")] ;
+        return
+    end
+end
+
 ndim=2;
-nNodes=MUA.Nnodes ;
 
 hnod=reshape(F.h(MUA.connectivity,1),MUA.Nele,MUA.nod);   % Nele x nod
 unod=reshape(F.ub(MUA.connectivity,1),MUA.Nele,MUA.nod);
@@ -142,27 +155,8 @@ for Iint=1:MUA.nip
     end
 end
 
-Iind=zeros(MUA.nod*MUA.nod*MUA.Nele*2,1,'uint32');
-Jind=zeros(MUA.nod*MUA.nod*MUA.Nele*2,1,'uint32');
-Xval=zeros(MUA.nod*MUA.nod*MUA.Nele*2,1);
-
-istak=0;
-
-for Inod=1:MUA.nod
-    %istak=0;
-
-    for Jnod=1:MUA.nod
-
-        Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod);        Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod); Xval(istak+1:istak+MUA.Nele)=dFxdC(:,Inod,Jnod);
-        istak=istak+MUA.Nele;
-
-        Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+nNodes; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod); Xval(istak+1:istak+MUA.Nele)=dFydC(:,Inod,Jnod);
-        istak=istak+MUA.Nele;
-
-    end
-end
-
-KdFuvdC=sparse(Iind,Jind,Xval,2*nNodes,nNodes);
+% (5 Dec 2026) assembled with the nodal assembly pattern (AssembleNodalBlock.m) instead of sparse(I,J,V)
+KdFuvdC=[AssembleNodalBlock(MUA,dFxdC,"RowCol") ; AssembleNodalBlock(MUA,dFydC,"RowCol")] ;
 
 end
 

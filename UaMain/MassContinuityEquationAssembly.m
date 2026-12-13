@@ -72,6 +72,17 @@ end
 a1=F1.as+F1.ab;
 a0=F0.as+F0.ab;
 
+% (7 Dec 2026) basal melt due to frictional heating (CtrlVar.BasalFrictionalMelt), at the integration points: at the new time level with the
+% velocities of F1 (fixed in the h solve) and its derivative with respect to h, at the old time level from F0 (BasalFrictionalMeltIntPoints.m)
+aw1i=zeros(0,0) ; daw1dhi=zeros(0,0) ; aw0i=zeros(0,0) ;
+if isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn
+    AW1=BasalFrictionalMeltIntPoints(CtrlVar,MUA,F1) ;
+    AW0=BasalFrictionalMeltIntPoints(CtrlVar,MUA,F0) ;
+    aw1i=AW1.aw ;
+    daw1dhi=AW1.dawdh ;
+    aw0i=AW0.aw ;
+end
+
 %% (31 Oct 2026) Compiled element-based assembly (UaSource/UaCompiled)
 %
 % If CtrlVar.hMatrixAssembly.CompiledKernel=true, and the options, the element type and the cached assembly pattern allow it (see
@@ -99,7 +110,7 @@ if nOut<=3 && isfield(CtrlVar,"hMatrixAssembly") && isfield(CtrlVar.hMatrixAssem
         end
         hBCsMask=zeros(MUA.Nnodes,1) ; hBCsMask(hConstrainedNodes)=1 ;
         try
-            [f0,K]=hMatrixAssemblyCompiled(CtrlVar,MUA,F0,F1,a0,a1,dadh,LSFMaskNodes,hBCsMask,nOut<=2,RK,KernelFull,KernelRonly) ;
+            [f0,K]=hMatrixAssemblyCompiled(CtrlVar,MUA,F0,F1,a0,a1,dadh,LSFMaskNodes,hBCsMask,nOut<=2,RK,KernelFull,KernelRonly,aw0i,aw1i,daw1dhi) ;
         catch ME
             if ~strcmp(ME.identifier,"UaCompiled:KernelFailed")
                 rethrow(ME) ;
@@ -172,6 +183,11 @@ for Iint=1:MUA.nip  %Integration points
     a0int=a0nod*fun;
     a1int=a1nod*fun;
     da1dhint=zeros(MUA.Nele,1);   % the derivative of the user-defined mass balance is treated as a nodal quantity (dadhnod)
+    if ~isempty(aw1i)   % (7 Dec 2026) frictional melt
+        a1int=a1int-aw1i(:,Iint) ;
+        da1dhint=da1dhint-daw1dhi(:,Iint) ;
+        a0int=a0int-aw0i(:,Iint) ;
+    end
 
     if CtrlVar.LevelSetMethod && CtrlVar.LevelSetMethodAutomaticallyApplyMassBalanceFeedback
 

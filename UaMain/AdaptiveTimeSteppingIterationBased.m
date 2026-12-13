@@ -159,7 +159,19 @@ if CtrlVar.ForwardTimeIntegration=="-uvh-" % The time stepping algorithm is base
         fprintf(CtrlVar.fidlog,' Adaptive Time Stepping:  #Non-Lin Iterations over last %-i time steps: (max|mean|min)=(%-g|%-g|%-g). Target is %-i. \t TimeStepUpRatio=%-g \n ',...
             nItVector,max(ItVector),mean(ItVector),min(ItVector),CtrlVar.ATSTargetIterations,TimeStepUpRatio);
 
-        if RunInfo.Forward.uvhIterations(CtrlVar.CurrentRunStepNumber-1)==666  % This is a special forced reduction whenever RunInfo.Forward.uvhIterations has been set to this value
+        % (6 Dec 2026) If a uvh solve of the last run step was accepted after stagnating (rForce above the desired, but below the acceptable
+        % tolerances; SSTREAM_TransientImplicit.m records its rForce in RunInfo.Forward.uvhStagnatedAccepted), the time step is reduced by
+        % CtrlVar.ATStimeStepFactorDownAfterAcceptedStagnation. Without this, such steps repeated at the same time step, each with 20 or more
+        % non-linear iterations (but fewer than 25), while a moderately smaller time step usually converges to the desired tolerance.
+        if isfield(CtrlVar,"ATSReduceTimeStepAfterAcceptedStagnation") && CtrlVar.ATSReduceTimeStepAfterAcceptedStagnation ...
+                && isfield(RunInfo.Forward,"uvhStagnatedAccepted") && numel(RunInfo.Forward.uvhStagnatedAccepted)>=CtrlVar.CurrentRunStepNumber-1 ...
+                && RunInfo.Forward.uvhStagnatedAccepted(CtrlVar.CurrentRunStepNumber-1)>0
+            dtOut=dtIn/CtrlVar.ATStimeStepFactorDownAfterAcceptedStagnation ;
+            dtOut=max(dtOut,CtrlVar.ATSdtMin) ;
+            RunInfo.Forward.AdaptiveTimeSteppingResetCounter=0 ;
+            fprintf(CtrlVar.fidlog," Adaptive Time Stepping: time step decreased from %-g to %-g, as a uvh solve of the last step was accepted after stagnating (rForce=%-g). \n",...
+                dtIn,dtOut,RunInfo.Forward.uvhStagnatedAccepted(CtrlVar.CurrentRunStepNumber-1)) ;
+        elseif RunInfo.Forward.uvhIterations(CtrlVar.CurrentRunStepNumber-1)==666  % This is a special forced reduction whenever RunInfo.Forward.uvhIterations has been set to this value
 
 
             dtOut=dtIn/CtrlVar.ATStimeStepFactorDown;
@@ -292,7 +304,12 @@ dtOutAheadOfNoOverStepping=dtOut;  % keep a copy of dtOut to be able to revert t
 if CtrlVar.DefineOutputsDt>0
 
 
-    N=round(CtrlVar.DefineOutputsDt/dtOut) ;
+    % (6 Dec 2026) N is rounded up, so that the time step adjusted to the output interval is never larger than the time step requested
+    % (eg after an increase by CtrlVar.ATStimeStepFactorUp), but only smaller or equal. Previously N was rounded to the nearest integer,
+    % so that the adjusted time step could be larger: with DefineOutputsDt=10, an increase from 5 by a factor of 1.5 (to 7.5) gave
+    % N=round(1.33)=1, ie dt=10, an effective factor of 2. The small relative tolerance is needed because dtOut has been rounded to four
+    % significant digits above: without it, an aligned time step such as 10/3, stored as 3.333, would give N=ceil(3.0003)=4.
+    N=ceil(CtrlVar.DefineOutputsDt/dtOut*(1-1e-3)) ;
     if N < 20
         dtOut=CtrlVar.DefineOutputsDt/N ;
     end

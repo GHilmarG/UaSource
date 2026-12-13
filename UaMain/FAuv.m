@@ -43,142 +43,132 @@ Psi_ynod=reshape(Psi_y(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
 
 
-Hu=zeros(MUA.Nele,MUA.nod,MUA.nod);
-Hv=zeros(MUA.Nele,MUA.nod,MUA.nod);
-
-CtrlVar.EffectiveViscosity.CalculateDerivatives=true;   % both E and detadA are needed inside the loop below 
-% eta0 no longer needed here, eta itself is not used 
-
-for Iint=1:MUA.nip
-
-    fun=shape_fun(Iint,ndim,MUA.nod,MUA.points) ;
-    detJ=MUA.DetJ(:,Iint);
-    Deriv=MUA.Deriv(:,:,:,Iint);
-
-    h=hnod*fun;
-    n=nnod*fun;
-    % For higher-order elements AGlen can become negative at integration points, even if AGlen is positive at all nodes.
-    % A=AGlennod*fun;
-    % A(A<CtrlVar.AGlenmin)=CtrlVar.AGlenmin;
-    [A,dAeffdA]=SmoothFloor(AGlennod*fun,CtrlVar.AGlenmin,CtrlVar.AGlenminWidth);  % smooth clipping
-
-    dudx=zeros(MUA.Nele,1);
-    dudy=zeros(MUA.Nele,1);
-
-    dvdx=zeros(MUA.Nele,1);
-    dvdy=zeros(MUA.Nele,1);
-
-    dPsixdx=zeros(MUA.Nele,1);
-    dPsiydx=zeros(MUA.Nele,1);
-    dPsixdy=zeros(MUA.Nele,1);
-    dPsiydy=zeros(MUA.Nele,1);
-
-    for Inod=1:MUA.nod
-
-        dudx=dudx+Deriv(:,1,Inod).*unod(:,Inod);
-        dvdy=dvdy+Deriv(:,2,Inod).*vnod(:,Inod);
-        dudy=dudy+Deriv(:,2,Inod).*unod(:,Inod) ;
-        dvdx=dvdx+Deriv(:,1,Inod).*vnod(:,Inod) ;
-
-        dPsixdx=dPsixdx+Deriv(:,1,Inod).*Psi_xnod(:,Inod);
-        dPsiydx=dPsiydx+Deriv(:,1,Inod).*Psi_ynod(:,Inod);
-        dPsixdy=dPsixdy+Deriv(:,2,Inod).*Psi_xnod(:,Inod);
-        dPsiydy=dPsiydy+Deriv(:,2,Inod).*Psi_ynod(:,Inod);
-
+% (5 Dec 2026) compiled kernel, if CtrlVar.InverseMatrixAssembly.CompiledKernel=true (see UaCompiled/InverseKernelCompiled.m)
+UsedCompiled=false ;
+if exist("InverseKernelCompiled","file")==2
+    [ok,X]=InverseKernelCompiled("FAuv",CtrlVar,MUA,{F.h,F.ub,F.vb,F.AGlen,F.n,Psi_x,Psi_y}) ;
+    if ok
+        Hu=X{1} ;
+        Hv=X{2} ;
+        UsedCompiled=true ;
     end
-
-
-    detJw=detJ*MUA.weights(Iint);
+end
+if ~UsedCompiled
+    Hu=zeros(MUA.Nele,MUA.nod,MUA.nod);
+    Hv=zeros(MUA.Nele,MUA.nod,MUA.nod);
     
-  
-    %eEff=real(sqrt(CtrlVar.EpsZero^2+exx.^2+eyy.^2+exx.*eyy+exy.^2));
-   
-    exx=dudx ; eyy=dvdy ; exy=0.5*(dudy+dvdx) ;
-    [~,E,~,detadA]=EffectiveViscositySSTREAM(CtrlVar,A,n,exx,eyy,exy);
-    % eEff = sqrt((dudx).^2+(dvdy).^2+dudx .* dvdy+0.25.*(dvdx+dudy).^2+Eps0.^2);
+    CtrlVar.EffectiveViscosity.CalculateDerivatives=true;   % both E and detadA are needed inside the loop below 
+    % eta0 no longer needed here, eta itself is not used 
     
-    % eta=real(0.5*A.^(-1./n).*eEff.^((1-n)./n))+eta0 ; 
-
-
-    E1_uv = 4.*dudx+2.*dvdy;
-    E2_uv = dudy+dvdx;
-    F1_uv = 4.*dvdy+2.*dudx;
-
-    E1_PsixPsiy = 4.*dPsixdx+2.*dPsiydy;
-    E2_PsixPsiy = dPsixdy+dPsiydx;
-    F1_PsixPsiy = 4.*dPsiydy+2.*dPsixdx;
-
-    % RAW (A-space, no log/A-scaling) building blocks.
-    % Stilde is exactly EffectiveViscositySSTREAM's detadA, and Rtilde = -E./(2*n.*A) exactly.
-    % Both carry exactly one derivative with respect to A, hence one factor of dAeffdA each.
-    % Stilde = -A.^(-1./n-1) .* eEff.^((1-n)./n) ./ (2*n);
-    % Rtilde = -(1-n) ./ (8*n.^2) .* A.^(-1./n-1) .* eEff.^((1-3*n)./n);
-    Stilde = detadA.*dAeffdA ;
-    Rtilde = -E./(2*n.*A).*dAeffdA ;
-
-    Theta = E1_uv.*dPsixdx + E2_uv.*dPsixdy + F1_uv.*dPsiydy + E2_uv.*dPsiydx;
-
-    K1 = h .* ( Rtilde.*Theta.*E1_uv + Stilde.*E1_PsixPsiy );
-    K2 = h .* ( Rtilde.*Theta.*E2_uv + Stilde.*E2_PsixPsiy );
-    K3 = h .* ( Rtilde.*Theta.*F1_uv + Stilde.*F1_PsixPsiy );
-
-
-    % 
-    % 
-    % 
-    % S = -log(10) ./ n .* (eta - eta0);
-    % Theta = E1_uv.*dPsixdx + E2_uv.*dPsixdy + F1_uv.*dPsiydy + E2_uv.*dPsiydx;
-    % R = -(1-n) .* log(10) ./ (8*n.^2) .* A.^(-1./n) .* eEff.^((1-3*n)./n);
-    % 
-    % 
-    % 
-    % K1 = h .* ( R.*Theta.*E1_uv + S.*E1_PsixPsiy );
-    % K2 = h .* ( R.*Theta.*E2_uv + S.*E2_PsixPsiy );
-    % K3 = h .* ( R.*Theta.*F1_uv + S.*F1_PsixPsiy );
-
-    for Inod=1:MUA.nod
-        for Lnod=1:MUA.nod
-
-            
-            phi_i=fun(Inod);
-
-            dphidx_l=Deriv(:,1,Lnod);
-            dphidy_l=Deriv(:,2,Lnod);
-
-            Hu(:,Inod,Lnod)=Hu(:,Inod,Lnod) + phi_i .* (K1.*dphidx_l + K2.*dphidy_l) .*detJw;
-            Hv(:,Inod,Lnod)=Hv(:,Inod,Lnod) + phi_i .* (K2.*dphidx_l + K3.*dphidy_l) .*detJw;
-            
-          
-
+    for Iint=1:MUA.nip
+    
+        fun=shape_fun(Iint,ndim,MUA.nod,MUA.points) ;
+        detJ=MUA.DetJ(:,Iint);
+        Deriv=MUA.Deriv(:,:,:,Iint);
+    
+        h=hnod*fun;
+        n=nnod*fun;
+        % For higher-order elements AGlen can become negative at integration points, even if AGlen is positive at all nodes.
+        % A=AGlennod*fun;
+        % A(A<CtrlVar.AGlenmin)=CtrlVar.AGlenmin;
+        [A,dAeffdA]=SmoothFloor(AGlennod*fun,CtrlVar.AGlenmin,CtrlVar.AGlenminWidth);  % smooth clipping
+    
+        dudx=zeros(MUA.Nele,1);
+        dudy=zeros(MUA.Nele,1);
+    
+        dvdx=zeros(MUA.Nele,1);
+        dvdy=zeros(MUA.Nele,1);
+    
+        dPsixdx=zeros(MUA.Nele,1);
+        dPsiydx=zeros(MUA.Nele,1);
+        dPsixdy=zeros(MUA.Nele,1);
+        dPsiydy=zeros(MUA.Nele,1);
+    
+        for Inod=1:MUA.nod
+    
+            dudx=dudx+Deriv(:,1,Inod).*unod(:,Inod);
+            dvdy=dvdy+Deriv(:,2,Inod).*vnod(:,Inod);
+            dudy=dudy+Deriv(:,2,Inod).*unod(:,Inod) ;
+            dvdx=dvdx+Deriv(:,1,Inod).*vnod(:,Inod) ;
+    
+            dPsixdx=dPsixdx+Deriv(:,1,Inod).*Psi_xnod(:,Inod);
+            dPsiydx=dPsiydx+Deriv(:,1,Inod).*Psi_ynod(:,Inod);
+            dPsixdy=dPsixdy+Deriv(:,2,Inod).*Psi_xnod(:,Inod);
+            dPsiydy=dPsiydy+Deriv(:,2,Inod).*Psi_ynod(:,Inod);
+    
+        end
+    
+    
+        detJw=detJ*MUA.weights(Iint);
+        
+      
+        %eEff=real(sqrt(CtrlVar.EpsZero^2+exx.^2+eyy.^2+exx.*eyy+exy.^2));
+       
+        exx=dudx ; eyy=dvdy ; exy=0.5*(dudy+dvdx) ;
+        [~,E,~,detadA]=EffectiveViscositySSTREAM(CtrlVar,A,n,exx,eyy,exy);
+        % eEff = sqrt((dudx).^2+(dvdy).^2+dudx .* dvdy+0.25.*(dvdx+dudy).^2+Eps0.^2);
+        
+        % eta=real(0.5*A.^(-1./n).*eEff.^((1-n)./n))+eta0 ; 
+    
+    
+        E1_uv = 4.*dudx+2.*dvdy;
+        E2_uv = dudy+dvdx;
+        F1_uv = 4.*dvdy+2.*dudx;
+    
+        E1_PsixPsiy = 4.*dPsixdx+2.*dPsiydy;
+        E2_PsixPsiy = dPsixdy+dPsiydx;
+        F1_PsixPsiy = 4.*dPsiydy+2.*dPsixdx;
+    
+        % RAW (A-space, no log/A-scaling) building blocks.
+        % Stilde is exactly EffectiveViscositySSTREAM's detadA, and Rtilde = -E./(2*n.*A) exactly.
+        % Both carry exactly one derivative with respect to A, hence one factor of dAeffdA each.
+        % Stilde = -A.^(-1./n-1) .* eEff.^((1-n)./n) ./ (2*n);
+        % Rtilde = -(1-n) ./ (8*n.^2) .* A.^(-1./n-1) .* eEff.^((1-3*n)./n);
+        Stilde = detadA.*dAeffdA ;
+        Rtilde = -E./(2*n.*A).*dAeffdA ;
+    
+        Theta = E1_uv.*dPsixdx + E2_uv.*dPsixdy + F1_uv.*dPsiydy + E2_uv.*dPsiydx;
+    
+        K1 = h .* ( Rtilde.*Theta.*E1_uv + Stilde.*E1_PsixPsiy );
+        K2 = h .* ( Rtilde.*Theta.*E2_uv + Stilde.*E2_PsixPsiy );
+        K3 = h .* ( Rtilde.*Theta.*F1_uv + Stilde.*F1_PsixPsiy );
+    
+    
+        % 
+        % 
+        % 
+        % S = -log(10) ./ n .* (eta - eta0);
+        % Theta = E1_uv.*dPsixdx + E2_uv.*dPsixdy + F1_uv.*dPsiydy + E2_uv.*dPsiydx;
+        % R = -(1-n) .* log(10) ./ (8*n.^2) .* A.^(-1./n) .* eEff.^((1-3*n)./n);
+        % 
+        % 
+        % 
+        % K1 = h .* ( R.*Theta.*E1_uv + S.*E1_PsixPsiy );
+        % K2 = h .* ( R.*Theta.*E2_uv + S.*E2_PsixPsiy );
+        % K3 = h .* ( R.*Theta.*F1_uv + S.*F1_PsixPsiy );
+    
+        for Inod=1:MUA.nod
+            for Lnod=1:MUA.nod
+    
+                
+                phi_i=fun(Inod);
+    
+                dphidx_l=Deriv(:,1,Lnod);
+                dphidy_l=Deriv(:,2,Lnod);
+    
+                Hu(:,Inod,Lnod)=Hu(:,Inod,Lnod) + phi_i .* (K1.*dphidx_l + K2.*dphidy_l) .*detJw;
+                Hv(:,Inod,Lnod)=Hv(:,Inod,Lnod) + phi_i .* (K2.*dphidx_l + K3.*dphidy_l) .*detJw;
+                
+              
+    
+            end
         end
     end
 end
 
-Iind=zeros(MUA.nod*MUA.nod*MUA.Nele,1,'uint32');
-Jind=zeros(MUA.nod*MUA.nod*MUA.Nele,1,'uint32');
-HuVal=zeros(MUA.nod*MUA.nod*MUA.Nele,1);
-HvVal=zeros(MUA.nod*MUA.nod*MUA.Nele,1);
-
-istak=0;
-
-for Inod=1:MUA.nod
-    %istak=0;
-
-    for Lnod=1:MUA.nod
-
-        Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod);
-        Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Lnod);
-        HuVal(istak+1:istak+MUA.Nele)=Hu(:,Inod,Lnod);
-        HvVal(istak+1:istak+MUA.Nele)=Hv(:,Inod,Lnod);
-
-
-        istak=istak+MUA.Nele;
-
-    end
-end
-
-KFAu=sparse(Iind,Jind,HuVal,nNodes,nNodes) ;  
-KFAv=sparse(Iind,Jind,HvVal,nNodes,nNodes) ;  
+% (5 Dec 2026) assembled with the nodal assembly pattern (AssembleNodalBlock.m) instead of sparse(I,J,V)
+KFAu=AssembleNodalBlock(MUA,Hu,"RowCol") ;
+KFAv=AssembleNodalBlock(MUA,Hv,"RowCol") ;
 
 ln10 = log(10);
 D_A = spdiags(F.AGlen(:)*ln10, 0, nNodes, nNodes);   % nodal A values, NOT AGlennod

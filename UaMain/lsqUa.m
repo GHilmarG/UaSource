@@ -154,10 +154,6 @@ function [x,lambda,R2,r2,Slope0,dxNorm,dlambdaNorm,residual,g,h,output] = lsqUa(
 %
 % r2 is the norm of the right-hand side of the KKT system.
 %
-% Example:
-%
-%   lsqUaExample
-%
 %%
 
 if isempty(CtrlVar) || ~isstruct(CtrlVar) || ~isfield(CtrlVar,"lsqUa") || ~isfield(CtrlVar.lsqUa,"Algorithm")

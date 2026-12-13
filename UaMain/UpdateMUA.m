@@ -385,7 +385,7 @@ if CtrlVar.MUA.DecomposeMassMatrix  &&   ( ~isfield(MUA,'dM') || isempty(MUA.dM)
 end
 
 
-if CtrlVar.MUA.StiffnessMatrix &&  (~isfield(MUA,'Dxx')  || MUADerivHasChanged)
+if CtrlVar.MUA.StiffnessMatrix &&  (~isfield(MUA,'Dxx')  || isempty(MUA.Dxx) || MUADerivHasChanged)   % (4 Dec 2026) also if empty, eg after ReduceMUA.m
     [MUA.Dxx,MUA.Dyy]=StiffnessMatrix2D1dof(MUA);
 end
 

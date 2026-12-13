@@ -1,4 +1,5 @@
-function UserVar=DefineFinalReturnedValueOfUserVa(UserVar,CtrlVar,MUA,BCs,F,l,InvStartValues,InvFinalValues,Priors,Meas,BCsAdjoint,RunInfo)
+function UserVar=DefineFinalReturnedValueOfUserVar(UserVar,CtrlVar,MUA,BCs,F,l,InvStartValues,InvFinalValues,Priors,Meas,BCsAdjoint,RunInfo)
+% (11 Dec 2026) function name corrected (was DefineFinalReturnedValueOfUserVa, without the final r, differing from the file name)
 
 %% 
 %

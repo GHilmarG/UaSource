@@ -81,6 +81,7 @@ function x=UaPardisoSolve(CtrlVar,A,b,Apattern,MatrixType,StructuralPattern,Fact
 %%
 
 persistent States Stats Clock FactorCount FallbackCache
+persistent CheckedFactorIds   % (5 Dec 2026) factorisations whose first solve passed the backward-error check
 
 MaxStates=6 ;
 
@@ -127,28 +128,38 @@ if ischar(CtrlVar) || isstring(CtrlVar)
                     Stats.Solves=Stats.Solves+1 ;
                     Stats.FactorReuses=Stats.FactorReuses+1 ;
                     % (24 Nov 2026) backward error instead of relative residual; no new factorisation of the same matrix (see above)
-                    Tol=BackwardErrorTolerance(Fac.CtrlVar.LinearSolver.PARDISO) ;
-                    if isfield(Fac,"NormA") ; NormA=Fac.NormA ; else ; NormA=norm(Fac.A,1) ; end
-                    eta=BackwardError(Fac.A,x,b,NormA) ;
-                    if ~(eta<=Tol) && AnalysisDependsOnValues(States(k).h)
-                        % repeat the analysis with the values of this matrix, and solve again (still a factorisation of Fac.A: its number is kept)
-                        if States(k).mtype==11 ; AfFac=Fac.A ; else ; AfFac=tril(Fac.A) ; end
-                        pardisoMex('factorp',States(k).h,AfFac,States(k).P,'reanalyse') ;
-                        x=pardisoMex('solvep',States(k).h,b) ;
-                        Stats.Analyses=Stats.Analyses+1 ;
-                        Stats.Factorisations=Stats.Factorisations+1 ;
-                        Stats.Resolves=Stats.Resolves+1 ;
+                    % (5 Dec 2026) The backward error is checked for the first solve with each factorisation only, and not for the following ones
+                    % with the same factorisation (eg the many solves of the Hessian-vector products in an inversion, where the check took about 2.5%
+                    % of the time). The accuracy of further solves with the same factorisation is very similar. CtrlVar.LinearSolver.PARDISO.CheckAllSolves
+                    % =true restores the check for every solve.
+                    CheckAll=isfield(Fac.CtrlVar.LinearSolver.PARDISO,"CheckAllSolves") && Fac.CtrlVar.LinearSolver.PARDISO.CheckAllSolves ;
+                    if CheckAll || ~ismember(Fac.FactorId,CheckedFactorIds)
+                        Tol=BackwardErrorTolerance(Fac.CtrlVar.LinearSolver.PARDISO) ;
+                        if isfield(Fac,"NormA") ; NormA=Fac.NormA ; else ; NormA=norm(Fac.A,1) ; end
                         eta=BackwardError(Fac.A,x,b,NormA) ;
+                        if ~(eta<=Tol) && AnalysisDependsOnValues(States(k).h)
+                            % repeat the analysis with the values of this matrix, and solve again (still a factorisation of Fac.A: its number is kept)
+                            if States(k).mtype==11 ; AfFac=Fac.A ; else ; AfFac=tril(Fac.A) ; end
+                            pardisoMex('factorp',States(k).h,AfFac,States(k).P,'reanalyse') ;
+                            x=pardisoMex('solvep',States(k).h,b) ;
+                            Stats.Analyses=Stats.Analyses+1 ;
+                            Stats.Factorisations=Stats.Factorisations+1 ;
+                            Stats.Resolves=Stats.Resolves+1 ;
+                            eta=BackwardError(Fac.A,x,b,NormA) ;
+                        end
+                        if ~(eta<=Tol)
+                            fprintf("UaPardisoSolve: PARDISO backward error %g is above the tolerance %g; using decomposition instead.\n",eta,Tol)
+                            dA=decomposition(Fac.A) ;
+                            x=dA\b ;
+                            FallbackCache=AddToFallbackCache(FallbackCache,Fac.FactorId,dA) ;
+                            Stats.Fallbacks=Stats.Fallbacks+1 ;
+                            eta=BackwardError(Fac.A,x,b,NormA) ;
+                        end
+                        Stats.MaxBackwardError=max(Stats.MaxBackwardError,eta) ;
+                        if eta<=Tol
+                            CheckedFactorIds=[CheckedFactorIds(max(1,end-99):end) Fac.FactorId] ;   % keep the last 100
+                        end
                     end
-                    if ~(eta<=Tol)
-                        fprintf("UaPardisoSolve: PARDISO backward error %g is above the tolerance %g; using decomposition instead.\n",eta,Tol)
-                        dA=decomposition(Fac.A) ;
-                        x=dA\b ;
-                        FallbackCache=AddToFallbackCache(FallbackCache,Fac.FactorId,dA) ;
-                        Stats.Fallbacks=Stats.Fallbacks+1 ;
-                        eta=BackwardError(Fac.A,x,b,NormA) ;
-                    end
-                    Stats.MaxBackwardError=max(Stats.MaxBackwardError,eta) ;
                 otherwise
                     error("UaPardisoSolve:Fac","Unknown factorisation type.")
             end
@@ -164,7 +175,7 @@ if ischar(CtrlVar) || isstring(CtrlVar)
                 catch
                 end
             end
-            States=[] ; Stats=NewStats() ; x=[] ; StructuralPatternOf("reset") ; FallbackCache=[] ;
+            States=[] ; Stats=NewStats() ; x=[] ; StructuralPatternOf("reset") ; FallbackCache=[] ; CheckedFactorIds=[] ;
         otherwise
             error("UaPardisoSolve:Usage","Unknown command %s.",CtrlVar)
     end

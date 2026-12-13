@@ -274,6 +274,7 @@ if CtrlVar.doInverseStep   % -inverse
     CtrlVar.DefineOutputsCounter=1;
     InvFinalValues=InversionValues;
     fprintf(' Calling DefineOutputs. DefineOutputsInfostring=%s , DefineOutputsCounter=%i \n ',CtrlVar.DefineOutputsInfostring,CtrlVar.DefineOutputsCounter)
+    F=CalcBasalFrictionalMelt(UserVar,CtrlVar,MUA,F) ;   % (7 Dec 2026) F.aw, nodal basal melt due to frictional heating, for the outputs (empty if not switched on)
     [UserVar,RunInfo]=CreateOutputs(UserVar,CtrlVar,MUA,BCs,F,l,InvStartValues,InvFinalValues,Priors,Meas,BCsAdjoint,RunInfo);
 
 
@@ -323,6 +324,7 @@ if CtrlVar.doInverseStep   % -inverse
     CtrlVar.DefineOutputsInfostring="End of Inverse Run";
     CtrlVar.DefineOutputsCounter=CtrlVar.DefineOutputsCounter+1;
     fprintf(' Calling DefineOutputs. DefineOutputsInfostring=%s , DefineOutputsCounter=%i \n ',CtrlVar.DefineOutputsInfostring,CtrlVar.DefineOutputsCounter)
+    F=CalcBasalFrictionalMelt(UserVar,CtrlVar,MUA,F) ;   % (7 Dec 2026) F.aw, nodal basal melt due to frictional heating, for the outputs (empty if not switched on)
     [UserVar,RunInfo]=CreateOutputs(UserVar,CtrlVar,MUA,BCs,F,l,InvStartValues,InvFinalValues,Priors,Meas,BCsAdjoint,RunInfo);
 
     SayGoodbye(CtrlVar,RunInfo);
@@ -339,6 +341,7 @@ if CtrlVar.CreateOutputsBeginningOfRun  && ~CtrlVar.Restart
     CtrlVar.DefineOutputsCounter=CtrlVar.DefineOutputsCounter+1;
     
     fprintf(' Calling DefineOutputs. DefineOutputsInfostring=%s , DefineOutputsCounter=%i \n ',CtrlVar.DefineOutputsInfostring,CtrlVar.DefineOutputsCounter)
+    F=CalcBasalFrictionalMelt(UserVar,CtrlVar,MUA,F) ;   % (7 Dec 2026) F.aw, nodal basal melt due to frictional heating, for the outputs (empty if not switched on)
     [UserVar,RunInfo]=CreateOutputs(UserVar,CtrlVar,MUA,BCs,F,l,InvStartValues,InvFinalValues,Priors,Meas,BCsAdjoint,RunInfo);
     
     if CtrlVar.DefineOutputsCounter>=CtrlVar.DefineOutputsMaxNrOfCalls
@@ -611,6 +614,7 @@ while 1
                     CtrlVar.DefineOutputsCounter=CtrlVar.DefineOutputsCounter+1;
                     fprintf(' Calling DefineOutputs. DefineOutputsInfostring=%s , DefineOutputsCounter=%i \n ',CtrlVar.DefineOutputsInfostring,CtrlVar.DefineOutputsCounter)
 
+                    F=CalcBasalFrictionalMelt(UserVar,CtrlVar,MUA,F) ;   % (7 Dec 2026) F.aw, nodal basal melt due to frictional heating, for the outputs (empty if not switched on)
                     [UserVar,RunInfo]=CreateOutputs(UserVar,CtrlVar,MUA,BCs,F,l,InvStartValues,InvFinalValues,Priors,Meas,BCsAdjoint,RunInfo);
                     if CtrlVar.DefineOutputsCounter>=CtrlVar.DefineOutputsMaxNrOfCalls
                         fprintf(' Exiting because number of calls to DefineOutputs (%i) >= CtrlVar.DefineOutputsMaxNrOfCalls (%i) /n',...
@@ -864,6 +868,7 @@ while 1
         fprintf(' Calling DefineOutputs. DefineOutputsInfostring=%s , DefineOutputsCounter=%i \n ',CtrlVar.DefineOutputsInfostring,CtrlVar.DefineOutputsCounter)
 
      
+        F=CalcBasalFrictionalMelt(UserVar,CtrlVar,MUA,F) ;   % (7 Dec 2026) F.aw, nodal basal melt due to frictional heating, for the outputs (empty if not switched on)
         [UserVar,RunInfo]=CreateOutputs(UserVar,CtrlVar,MUA,BCs,F,l,InvStartValues,InvFinalValues,Priors,Meas,BCsAdjoint,RunInfo);
 
 
@@ -916,6 +921,7 @@ if CtrlVar.CreateOutputsEndOfRun
     end
     
     fprintf(' Calling DefineOutputs. DefineOutputsInfostring=%s , DefineOutputsCounter=%i \n ',CtrlVar.DefineOutputsInfostring,CtrlVar.DefineOutputsCounter)
+    F=CalcBasalFrictionalMelt(UserVar,CtrlVar,MUA,F) ;   % (7 Dec 2026) F.aw, nodal basal melt due to frictional heating, for the outputs (empty if not switched on)
     [UserVar,RunInfo]=CreateOutputs(UserVar,CtrlVar,MUA,BCs,F,l,InvStartValues,InvFinalValues,Priors,Meas,BCsAdjoint,RunInfo);
     
     if CtrlVar.DefineOutputsCounter>=CtrlVar.DefineOutputsMaxNrOfCalls

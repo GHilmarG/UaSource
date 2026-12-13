@@ -2,7 +2,8 @@
 
 
 
-function [R2,x,lambda,dx,dlambda]=lsqStepUa(CtrlVar,fun,x0,lambda0,L,c,H0,R20,K0,R0,g0,h0,KK0)
+function [R2,x,lambda,dx,dlambda]=lsqCauchyPointUa(CtrlVar,fun,x0,lambda0,L,c,H0,R20,K0,R0,g0,h0,KK0)
+% (12 Dec 2026) function name corrected to the file name (was lsqStepUa, the name of another file, lsqStepUa.m)
 
 
 
