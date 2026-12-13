@@ -1,5 +1,5 @@
 function [f0,vs]=hElementKernel(MUA,Deriv,DetJ,conn,...
-    h0v,h1v,u0v,v0v,u1v,v1v,rhov,a0v,a1v,dadhv,LSFMaskv,hBCsMaskv,...
+    h0v,h1v,u0v,v0v,u1v,v1v,rhov,a0v,a1v,dadhv,LSFMaskv,hBCsMaskv,aw0i,aw1i,daw1dhi,...
     CtrlVar,Ronly,rPtr,rIdx,invPtr,invIdx)
 
 %% Element-based h assembly kernel (mass conservation, velocities given), compiled with MATLAB Coder (31 Oct 2026); see README.md
@@ -45,6 +45,7 @@ tauMultiplier=CtrlVar.uvh.SUPG.tauMultiplier;
 % options, constant over the loops
 UseLSF=CtrlVar.LevelSetMethod && CtrlVar.LevelSetMethodAutomaticallyApplyMassBalanceFeedback;
 UsePenalty=isfield(CtrlVar,'ThicknessPenalty') && CtrlVar.ThicknessPenalty && ~(isfield(CtrlVar,'ThicknessPenaltyNodal') && CtrlVar.ThicknessPenaltyNodal);
+UseAw=~isempty(aw1i);   % (7 Dec 2026) basal frictional melt: aw0i, aw1i, daw1dhi (Nele x nip) at the integration points, see MassContinuityEquationAssembly.m
 
 % shape functions at the integration points, the same for all elements
 N=zeros(nod,nip);
@@ -87,6 +88,11 @@ parfor e=1:Nele
         rhoint=rhon*fun;
         a0int=a0n*fun; a1int=a1n*fun;
         da1dhint=0;   % the derivative of the user-defined mass balance is a nodal quantity (dadhn)
+        if UseAw
+            a1int=a1int-aw1i(e,Iint);
+            da1dhint=da1dhint-daw1dhi(e,Iint);
+            a0int=a0int-aw0i(e,Iint);
+        end
 
         if UseLSF
             LM=LSFMaskv(idx).'*fun;

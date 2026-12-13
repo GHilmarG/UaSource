@@ -27,6 +27,23 @@ function [xGL,yGL,GLgeo]=PlotGroundingLines(CtrlVar,MUA,GF,GLgeo,xGL,yGL,varargi
 % Other fields can be left empty. However, if the grounding line needs to be plotted repeatedly for same MUA and GF, entering
 % GLgeo, xGL and yGL, obtained as outputs from a previous call, will speed things up.
 %
+% NOTE: GF can be any nodal variable, and the "grounding-line" which is plotted is simply the contour line with the value CtrlVar.GLthreshold
+%
+% GF could, for example be the grounding-floating mask F.GF, in which case CtrlVar.GLthreshold=0.5
+% 
+% But one could also define GF as
+%
+%   hgl=F.rhow*(F.S-F.B)./F.rho;  % At flotation ice thickness. At the grounding line h=hgl, above the grounding line h> hgl
+%                                 % and below the grounding line h<hgl
+%   GF=F.h-hgl ;
+%
+% with 
+%
+%   CtrlVar.GLthreshold=0.
+%
+% in which case the "grounding line" is the zero contour of the ice thickness above flotation. 
+%
+%
 % varargin is passed over the the plot function and can be any input
 % accepted by the matlab plot function.
 %
@@ -96,9 +113,13 @@ function [xGL,yGL,GLgeo]=PlotGroundingLines(CtrlVar,MUA,GF,GLgeo,xGL,yGL,varargi
 %
 % This, typically, results in a smoother grounding lines (Thanks to Deborah Rhee for making this suggestion). 
 %
+% Also consider using:
+%
+%   [xc,yc]=CalcMuaFieldsContourLine(CtrlVar,MUA,Field,Value,varargin)
 %
 % See also: PlotMuaBoundary, EleBasedGL
 %
+%%
 
 narginchk(0,inf)
 

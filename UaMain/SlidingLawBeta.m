@@ -163,17 +163,24 @@ end
 
 function [N,dNdh]=EffectivePressureN0(CtrlVar,h,H,rho,rhow,g)
 
-% Effective pressure of the zeroth-order hydrology: N = rho g (h-hf) + Nzero where h>hf, and Nzero where h<=hf (floating),
-% with the flotation thickness hf=rhow H/rho (zero where H<0).
+% Effective pressure of the zeroth-order hydrology, N = rho g max(h-hf,0) + Nzero, with the flotation thickness hf=rhow H/rho (zero where
+% H<0), in a smooth form (7 Dec 2026):
+%
+%   N = rho g S_k(h-hf) + Nzero ,   S_k(x) = max(x,0) + log(1+exp(-2k|x|))/(2k) ,   dN/dh = rho g (1/2+tanh(k (h-hf))/2)
+%
+% with k=1/CtrlVar.GroundingLineTransition.lmin. The derivative dS_k/dx is the smooth step function HeavisideApprox(k,x,0) used
+% elsewhere in Ua. Previously the hard max was used, so that dN/dh jumped from 0 to rho g at flotation: the Jacobian of the uv and uvh
+% systems was then discontinuous in h there for the sliding laws using N (Budd, Coulomb, Tsai, Cornford, Umbi), and the basal melt due
+% to frictional heating, which is proportional to the basal drag, had a kink in h (Taylor test of the uvh Jacobian, Coulomb law: order
+% 1.73 instead of 2). S_k differs from max(x,0) by at most log(2)/(2k), ie N by at most rho g log(2) lmin/2 (about 3 kPa for lmin=1 m),
+% and only within a few lmin of flotation.
 
 hf=rhow.*H./rho;
 hf(hf<eps)=0;
 Dh=h-hf;
-I=Dh<eps;
-Dh(I)=0;
+k=1/CtrlVar.GroundingLineTransition.lmin ;
 
-N=rho.*g.*Dh+CtrlVar.Nzero;
-dNdh=rho.*g+zeros(size(Dh),'like',Dh);
-dNdh(I)=0;
+N=rho.*g.*(max(Dh,0)+log1p(exp(-2*k*abs(Dh)))/(2*k))+CtrlVar.Nzero;
+dNdh=rho.*g.*(0.5+0.5*tanh(k*Dh));
 
 end

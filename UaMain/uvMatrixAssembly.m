@@ -81,6 +81,13 @@ switch lower(CtrlVar.FlowApproximation)
 
 end
 
+% (11 Dec 2026) optional source term of the momentum equations (F.uvSource), see uvSourceForces.m
+bSource=uvSourceForces(MUA,F) ;
+if ~isempty(bSource)
+    Fext=Fext+bSource ;
+    Ruv=Ruv-bSource ;
+end
+
 
 RunInfo.CPU.Assembly.uv=RunInfo.CPU.Assembly.uv+toc(tAssembly);
 

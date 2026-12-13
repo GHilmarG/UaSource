@@ -22,6 +22,11 @@ classdef TestUaCompiled < matlab.unittest.TestCase
     %   - the basal drag, effective viscosity and floating mask at the integration points (OnlyCalcBasalDragAndEffectiveViscosity);
     %   - that a quadrature rule outside the compiled range (42 points) falls back to the vectorised assembly, with identical results;
     %   - one implicit uvh time step (uvh.m, Newton-Raphson): the same number of iterations, and the same solution to rounding errors.
+%   - (3 Dec 2026) that the uvh Jacobian is consistent with the residual when the mass-balance geometry feedback is on
+%     (CtrlVar.MassBalanceGeometryFeedback=3), for both assemblies: Taylor test with TestuvhJacobian.m, a non-linear mass balance a(h)
+%     whose nodal derivatives da/dh vary within the elements, and dt=1 so that the da/dh term matters. The remainder must decrease
+%     with second order in all blocks. As a check that the test is sensitive, the same test with dabdh=0 (derivative missing) must
+%     give first order in the thickness rows.
     %
     % uv assembly (uvMatrixAssemblySSTREAM.m), tests testUv*:
     %   - for each sliding law with and without melange, element type and quadrature rule, that the compiled path is actually used, and
@@ -39,6 +44,17 @@ classdef TestUaCompiled < matlab.unittest.TestCase
     %   - one h solve (MassContinuityEquationNewtonRaphson.m, with thickness penalty, so non-linear): the same number of iterations,
     %     and the same solution to rounding errors;
     %   - that complex-valued input is an error (not a fallback).
+%   - (3 Dec 2026) that the h Jacobian is consistent with the residual when the mass-balance geometry feedback is on, for both
+%     assemblies: Taylor test with TestHJacobian.m, the same non-linear mass balance and dt=1 as for uvh, on its own and together
+%     with the thickness penalty (at integration points and nodal) and the level-set mass-balance feedback. The remainder must
+%     decrease with second order; with dabdh=0 (derivative missing) it must drop to first order.
+%   - (5 Dec 2026) the compiled kernels of the blocks of the Hessian of the inverse problem (Jqq, dFuvdA, dFuvdC, Fqq, FAA, FCC, FAuv,
+%     FCuv; InverseKernelCompiled.m): the same blocks as the vectorised functions, for linear (the _n3i6 variant), quadratic and
+%     cubic elements, with adjoint variables and data covariances added to the synthetic state, and the Weertman sliding law.
+%   - (7 Dec 2026) the uvh Jacobian with the basal melt due to frictional heating (CtrlVar.BasalFrictionalMelt): second order in the
+%     thickness rows with respect to u, v and h for all sliding laws (vectorised assembly), first order with the derivatives removed;
+%     the compiled uvh kernel gives the same as the vectorised assembly (all sliding laws); so does the compiled Jqq kernel.
+%   - (7 Dec 2026) F.aw (CalcBasalFrictionalMelt.m), and the smooth zeroth-order effective pressure (SlidingLawBeta.m, EffectivePressure.m).
     %
     % All: that the MEX files are up to date (UaCompiledBuildInfo.m), testBuildInformation.
     %
@@ -70,6 +86,9 @@ classdef TestUaCompiled < matlab.unittest.TestCase
         HOption = {"Base","LevelSetFeedback","PenaltyAtIntegrationPoints","PenaltyNodal","ConstrainedNodes","MassBalanceGeometryFeedback"}
         TriNodes = struct("linear",3,"quadratic",6,"cubic",10)
         QuadratureDegree = struct("degree1",1,"degree2",2,"degree4",4,"degree8",8,"degree12",12)
+        Kernel = struct("vectorised",false,"compiled",true)
+        HJacobianOption = {"MassBalanceFeedback","PenaltyAtIntegrationPoints","PenaltyNodal","LevelSetFeedback"}
+        InverseKernel = {"Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"}   % (5 Dec 2026) kernels of the Hessian blocks of the inverse problem
     end
 
     properties
@@ -79,7 +98,7 @@ classdef TestUaCompiled < matlab.unittest.TestCase
     methods (TestClassSetup)
 
         function setupStateAndCheckMexFiles(testCase)
-            for m=[testCase.MexFiles("uvh"),testCase.MexFiles("uv"),testCase.MexFiles("h"),"SparseFromCSC"]
+            for m=[testCase.MexFiles("uvh"),testCase.MexFiles("uv"),testCase.MexFiles("h"),"SparseFromCSC",testCase.InverseMexFiles()]
                 testCase.assertEqual(exist(m,"file"),3, ...
                     "The MEX file "+m+" was not found. Build the MEX files with BuildUaCompiled.m (see README.md in UaCompiled).")
             end
@@ -92,7 +111,7 @@ classdef TestUaCompiled < matlab.unittest.TestCase
     methods (Test)
 
         function testBuildInformation(testCase)
-            [ok,Reason,Note]=UaCompiledBuildInfo("check",[testCase.MexFiles("uvh"),testCase.MexFiles("uv"),testCase.MexFiles("h"),"SparseFromCSC"]) ;
+            [ok,Reason,Note]=UaCompiledBuildInfo("check",[testCase.MexFiles("uvh"),testCase.MexFiles("uv"),testCase.MexFiles("h"),"SparseFromCSC",testCase.InverseMexFiles()]) ;
             testCase.verifyTrue(ok,"MEX files not up to date: "+Reason)
             testCase.verifyEqual(Note,"","No build information: "+Note)
         end
@@ -146,7 +165,7 @@ classdef TestUaCompiled < matlab.unittest.TestCase
                     % working folder with a DefineMassBalance.m whose mass balance depends on the thickness
                     testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
                     writelines(["function [UserVar,as,ab,dasdh,dabdh]=DefineMassBalance(UserVar,CtrlVar,MUA,F)" ; ...
-                        "as=0.3+0.001*F.h ; dasdh=0.001+0*F.h ;" ; "ab=-0.002*F.h ; dabdh=-0.002+0*F.h ;" ; "end"],"DefineMassBalance.m") ;
+                        NonlinearMassBalanceText(true)],"DefineMassBalance.m") ;   % non-linear a(h): da/dh varies within the elements
                     rehash ;
                     S.CtrlVar.MassBalanceGeometryFeedback=3 ;
             end
@@ -214,6 +233,201 @@ classdef TestUaCompiled < matlab.unittest.TestCase
             for q=["h","ub","vb"]
                 testCase.verifyLessThanOrEqual(RelDiff(F{1}.(q),F{2}.(q)),testCase.ToleranceSolve,q+" after one time step")
             end
+        end
+
+        function testUvhJacobianMassBalanceFeedback(testCase,Kernel)
+            % (3 Dec 2026) Taylor test of the uvh Jacobian with mass-balance geometry feedback (TestuvhJacobian.m): with the exact nodal
+            % derivatives the remainder decreases with second order in all blocks; with dabdh=0 the thickness rows drop to first order
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=testCase.Base ;
+            if Kernel
+                testCase.assertCompiledPathUsed(S.CtrlVar,S.MUA,"uvh")
+            end
+            Options.Directions=["h","uvh"] ;
+            Options.Print=false ;
+            Options.CtrlVar.MassBalanceGeometryFeedback=3 ;
+            Options.CtrlVar.dt=1 ;   % so that the term dt*theta*rho*da/dh is not negligible compared with rho
+            Options.CtrlVar.uvhMatrixAssembly=S.CtrlVar.uvhMatrixAssembly ;
+            Options.CtrlVar.uvhMatrixAssembly.CompiledKernel=Kernel ;
+            for WithDerivative=[true false]
+                writelines(["function [UserVar,as,ab,dasdh,dabdh]=DefineMassBalance(UserVar,CtrlVar,MUA,F)" ; NonlinearMassBalanceText(WithDerivative)],"DefineMassBalance.m") ;
+                clear DefineMassBalance
+                rehash ;
+                R=TestuvhJacobian(S.UserVar,S.CtrlVar,S.MUA,S.F0,S.F1,S.l,S.BCs,Options) ;
+                for D=R.Directions
+                    What="uvh Jacobian, mass-balance feedback, "+ternary(Kernel,"compiled","vectorised")+", direction "+D.Name+": " ;
+                    if WithDerivative
+                        for b=1:3
+                            testCase.verifyTrue(isnan(D.Order(b)) || D.Order(b)>1.8,What+sprintf("order %g in block %i (2 expected)",D.Order(b),b))
+                        end
+                    else
+                        testCase.verifyLessThan(D.Order(3),1.5,What+"with dabdh=0 the thickness rows should be first order (is the test sensitive?)")
+                    end
+                end
+            end
+        end
+
+        function testUvhJacobianBasalFrictionalMelt(testCase,SlidingLaw)
+            % (7 Dec 2026) Taylor test of the uvh Jacobian with the basal melt due to frictional heating (CtrlVar.BasalFrictionalMelt.isOn,
+            % vectorised assembly): with the exact derivatives (BasalFrictionalMeltRate.m) the thickness rows are second order with respect to
+            % u, v and h, for each sliding law; with the derivatives set to zero (a copy of BasalFrictionalMeltRate.m in the working folder,
+            % which takes precedence over the path) they drop to first order, which shows that the test is sensitive to the new terms
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=testCase.Base ;
+            S.CtrlVar.SlidingLaw=SlidingLaw ;
+            Options.Directions=["u","v","h"] ;
+            Options.Print=false ;
+            Options.CtrlVar.MassBalanceGeometryFeedback=0 ;
+            Options.CtrlVar.dt=1 ;
+            Options.CtrlVar.BasalFrictionalMelt=S.CtrlVar.BasalFrictionalMelt ;
+            Options.CtrlVar.BasalFrictionalMelt.isOn=true ;
+            Options.CtrlVar.uvhMatrixAssembly=S.CtrlVar.uvhMatrixAssembly ;
+            Options.CtrlVar.uvhMatrixAssembly.CompiledKernel=false ;
+            for WithDerivatives=[true false]
+                if ~WithDerivatives
+                    writelines(["function [aw,dawdu,dawdv,dawdh]=BasalFrictionalMeltRate(CtrlVar,taux,tauy,dtauxdu,dtauxdv,dtauydu,dtauydv,dtauxdh,dtauydh,u,v,rho) %#ok<INUSL>" ; ...
+                        "c=CtrlVar.BasalFrictionalMelt.Fraction*CtrlVar.BasalFrictionalMelt.StressToPa/CtrlVar.BasalFrictionalMelt.LatentHeat ;" ; ...
+                        "aw=c*(taux.*u+tauy.*v)./rho ;" ; "dawdu=0*aw ;" ; "dawdv=0*aw ;" ; "dawdh=0*aw ;" ; "end"],"BasalFrictionalMeltRate.m") ;
+                end
+                clear BasalFrictionalMeltRate
+                rehash ;
+                R=TestuvhJacobian(S.UserVar,S.CtrlVar,S.MUA,S.F0,S.F1,S.l,S.BCs,Options) ;
+                for D=R.Directions
+                    What="uvh Jacobian, basal frictional melt, sliding law "+SlidingLaw+", direction "+D.Name+": " ;
+                    if WithDerivatives
+                        for b=1:3
+                            testCase.verifyTrue(isnan(D.Order(b)) || D.Order(b)>1.8,What+sprintf("order %g in block %i (2 expected)",D.Order(b),b))
+                        end
+                    else
+                        testCase.verifyLessThan(D.Order(3),1.5,What+"without the derivatives the thickness rows should be first order (is the test sensitive?)")
+                    end
+                end
+            end
+            delete("BasalFrictionalMeltRate.m") ;
+            clear BasalFrictionalMeltRate
+            rehash ;
+        end
+
+        function testUvhBasalFrictionalMeltCompiled(testCase,SlidingLaw)
+            % (7 Dec 2026) the compiled uvh kernel with the basal melt due to frictional heating (uvhElementKernel.m) gives the same residual
+            % and Jacobian as the vectorised assembly, for each sliding law (the vectorised assembly is tested against finite differences in
+            % testUvhJacobianBasalFrictionalMelt)
+            S=testCase.Base ;
+            S.CtrlVar.SlidingLaw=SlidingLaw ;
+            S.CtrlVar.BasalFrictionalMelt.isOn=true ;
+            S.CtrlVar.BasalFrictionalMelt.Fraction=100 ;   % enlarged, so that a difference in the new terms would be visible
+            testCase.verifySameUvhAssembly(S,"basal frictional melt, sliding law "+SlidingLaw)
+        end
+
+        function testJqqKernelWithFrictionalMelt(testCase,TriNodes)
+            % (7 Dec 2026) the compiled Jqq kernel with the basal frictional melt (the derivatives of a_w at the integration points as inputs)
+            % gives the same block as the vectorised Jqq.m; and the frictional melt changes the block (the test is sensitive to it)
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=SyntheticUvhState(TriNodes,20,[]) ;
+            [C,F,Psi_x,Psi_y,Meas]=InverseTestInputs(S) ;
+            C.BasalFrictionalMelt.isOn=true ;
+            C.BasalFrictionalMelt.Fraction=100 ;
+            C.InverseMatrixAssembly.CompiledKernel=true ;
+            [txt,ok]=evalc("CompiledAssemblyCheck(C,S.MUA,""Jqq"")") ;
+            testCase.assertTrue(ok,"the compiled Jqq kernel is not used with the frictional melt. "+strtrim(string(txt)))
+            Kc=InverseTestCall("Jqq",C,S.MUA,F,S.BCs,Psi_x,Psi_y,Meas) ;
+            C.InverseMatrixAssembly.CompiledKernel=false ;
+            Kv=InverseTestCall("Jqq",C,S.MUA,F,S.BCs,Psi_x,Psi_y,Meas) ;
+            C.BasalFrictionalMelt.isOn=false ;
+            K0=InverseTestCall("Jqq",C,S.MUA,F,S.BCs,Psi_x,Psi_y,Meas) ;
+            testCase.verifyLessThan(RelDiff(Kv{1},Kc{1}),testCase.Tolerance,sprintf("Jqq with frictional melt (TriNodes=%i): compiled and vectorised differ",TriNodes))
+            testCase.verifyGreaterThan(RelDiff(Kv{1},K0{1}),1e-6,"the frictional melt does not change Jqq, so the test is not sensitive to it")
+        end
+
+        function testFrictionalMeltKernel(testCase,TriNodes)
+            % (7 Dec 2026) the compiled a_w evaluation (FrictionalMeltKernel.m) gives the same a_w and derivatives at the integration points as
+            % BasalFrictionalMeltIntPoint.m, for three sliding laws (for Coulomb d aw/d C is NaN in both)
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=SyntheticUvhState(TriNodes,20,[]) ;
+            [C,F]=InverseTestInputs(S) ;
+            C.BasalFrictionalMelt.isOn=true ;
+            Names=["aw","dawdu","dawdv","dawdh","dawdC","dawdH"] ;
+            for SL=["Weertman","Budd","Coulomb"]
+                C.SlidingLaw=SL ;
+                C.InverseMatrixAssembly.CompiledKernel=true ;
+                [txt,ok]=evalc("CompiledAssemblyCheck(C,S.MUA,""FrictionalMelt"")") ;
+                testCase.assertTrue(ok,"the compiled FrictionalMelt kernel is not used. "+strtrim(string(txt)))
+                clear BasalFrictionalMeltIntPoints
+                AWc=BasalFrictionalMeltIntPoints(C,S.MUA,F) ;
+                clear BasalFrictionalMeltIntPoints
+                C.InverseMatrixAssembly.CompiledKernel=false ;
+                AWv=BasalFrictionalMeltIntPoints(C,S.MUA,F) ;
+                clear BasalFrictionalMeltIntPoints
+                for n=Names
+                    testCase.verifyEqual(isnan(AWc.(n)),isnan(AWv.(n)),SL+", "+n+": NaN pattern differs")
+                    Ic=~isnan(AWv.(n)) ;
+                    if any(Ic(:))
+                        testCase.verifyLessThan(RelDiff(AWv.(n)(Ic),AWc.(n)(Ic)),testCase.Tolerance,sprintf("%s, %s (TriNodes=%i): compiled and vectorised differ",SL,n,TriNodes))
+                    end
+                end
+            end
+            testCase.verifyGreaterThan(max(abs(AWv.aw),[],'all'),0,"a_w is zero everywhere, so the test is not sensitive")
+        end
+
+        function testJhdotCKernel(testCase,TriNodes)
+            % (7 Dec 2026) the compiled JhdotC kernel (JhdotCKernel.m) gives the same blocks as the vectorised JhdotC.m, including the C-B block
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=SyntheticUvhState(TriNodes,20,[]) ;
+            [C,F,~,~,Meas]=InverseTestInputs(S) ;
+            C.BasalFrictionalMelt.isOn=true ;
+            C.Inverse.InvertFor="-B-logC-" ;
+            C.Inverse.Measurements="-uv-dhdt-" ;
+            C.InverseMatrixAssembly.CompiledKernel=true ;
+            [txt,ok]=evalc("CompiledAssemblyCheck(C,S.MUA,""JhdotC"")") ;
+            testCase.assertTrue(ok,"the compiled JhdotC kernel is not used. "+strtrim(string(txt)))
+            clear JhdotC BasalFrictionalMeltIntPoints
+            [KCq_c,KCC_c,KCB_c]=JhdotC(C,S.MUA,F,Meas) ;
+            clear JhdotC
+            C.InverseMatrixAssembly.CompiledKernel=false ;
+            [KCq_v,KCC_v,KCB_v]=JhdotC(C,S.MUA,F,Meas) ;
+            clear JhdotC BasalFrictionalMeltIntPoints
+            testCase.verifyGreaterThan(norm(KCC_v,1),0,"the C-C block is zero, so the test is not sensitive")
+            testCase.verifyLessThan(RelDiff(KCq_v,KCq_c),testCase.Tolerance,sprintf("JhdotC C-q block (TriNodes=%i): compiled and vectorised differ",TriNodes))
+            testCase.verifyLessThan(RelDiff(KCC_v,KCC_c),testCase.Tolerance,sprintf("JhdotC C-C block (TriNodes=%i): compiled and vectorised differ",TriNodes))
+            testCase.verifyLessThan(RelDiff(KCB_v,KCB_c),testCase.Tolerance,sprintf("JhdotC C-B block (TriNodes=%i): compiled and vectorised differ",TriNodes))
+        end
+
+        function testBasalFrictionalMeltOutput(testCase)
+            % (7 Dec 2026) F.aw (CalcBasalFrictionalMelt.m): empty if switched off; otherwise the nodal values of
+            % Fraction*StressToPa*(tau_bx u + tau_by v)/(rho LatentHeat), from the nodal basal traction; zero over floating ice
+            S=testCase.Base ;
+            F=CalcBasalFrictionalMelt(S.UserVar,S.CtrlVar,S.MUA,S.F1) ;
+            testCase.verifyEmpty(F.aw,"F.aw should be empty with the frictional melt switched off")
+            S.CtrlVar.BasalFrictionalMelt.isOn=true ;
+            F=CalcBasalFrictionalMelt(S.UserVar,S.CtrlVar,S.MUA,S.F1) ;
+            [tbx,tby]=CalcBasalTraction(S.CtrlVar,S.UserVar,S.MUA,S.F1,CalcNodalValues=true,CalcIntegrationPointValues=false) ;
+            P=S.CtrlVar.BasalFrictionalMelt ;
+            Expected=P.Fraction*P.StressToPa*(S.F1.ub.*tbx+S.F1.vb.*tby)./(S.F1.rho*P.LatentHeat) ;
+            testCase.verifySize(F.aw,[S.MUA.Nnodes 1])
+            testCase.verifyEqual(F.aw,Expected,"AbsTol",1e-12*max(abs(Expected)))
+            hf=S.F1.rhow*(S.F1.S-S.F1.B)./S.F1.rho ;
+            Floating=S.F1.h<hf-10 ;
+            Grounded=S.F1.h>hf+10 ;
+            testCase.assumeTrue(any(Floating) && any(Grounded),"the synthetic state should have grounded and floating ice")
+            testCase.verifyLessThan(max(abs(F.aw(Floating))),1e-10*max(abs(F.aw)),"F.aw should vanish over floating ice")
+            testCase.verifyGreaterThan(mean(F.aw(Grounded)),0,"F.aw should be positive (melt) over sliding grounded ice")
+        end
+
+        function testEffectivePressureSmooth(testCase)
+            % (7 Dec 2026) the zeroth-order effective pressure (SlidingLawBeta.m, EffectivePressure.m) is smooth at flotation: N within
+            % rho g log(2) lmin/2 of rho g max(h-hf,0)+Nzero, dN/dh consistent with N (finite differences), and continuous across flotation
+            C=S0CtrlVar() ;
+            h=linspace(-50,150,4001)' ;
+            H=100+0*h ;
+            rho=917+0*h ;
+            g=9.81/1000 ;
+            rhow=1030 ;
+            [N,dNdh]=EffectivePressure(C,"N0",[],[],H,0*h,h,rho,rhow,g) ;
+            Nhard=rho*g.*max(h-rhow*H./rho,0)+C.Nzero ;
+            testCase.verifyLessThanOrEqual(max(abs(N-Nhard)),917*g*log(2)*C.GroundingLineTransition.lmin/2*(1+1e-10))
+            testCase.verifyLessThan(max(abs(dNdh-gradient(N,h)))/(917*g),1e-3,"dN/dh not consistent with N")
+            % on this grid (0.05 m) dN/dh/(rho g) changes by at most k*0.05/2=0.025 per grid step for lmin=1 m; the hard max jumped by 1
+            testCase.verifyLessThan(max(abs(diff(dNdh)))/(917*g),0.1,"dN/dh should change continuously (no jump at flotation)")
         end
 
         %% uv assembly
@@ -323,7 +537,7 @@ classdef TestUaCompiled < matlab.unittest.TestCase
                 case "MassBalanceGeometryFeedback"   % DefineMassBalance.m in a temporary working folder, as in testUvhOptions
                     testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
                     writelines(["function [UserVar,as,ab,dasdh,dabdh]=DefineMassBalance(UserVar,CtrlVar,MUA,F)" ; ...
-                        "as=0.3+0.001*F.h ; dasdh=0.001+0*F.h ;" ; "ab=-0.002*F.h ; dabdh=-0.002+0*F.h ;" ; "end"],"DefineMassBalance.m") ;
+                        NonlinearMassBalanceText(true)],"DefineMassBalance.m") ;   % non-linear a(h): da/dh varies within the elements
                     rehash ;
                     S.CtrlVar.MassBalanceGeometryFeedback=3 ;
             end
@@ -397,6 +611,100 @@ classdef TestUaCompiled < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(RelDiff(h{1},h{2}),testCase.ToleranceSolve,"h after the h solve")
         end
 
+        function testHJacobianMassBalanceFeedback(testCase,Kernel,HJacobianOption)
+            % (3 Dec 2026) Taylor test of the h Jacobian (MassContinuityEquationAssembly.m, the -uv-h- system) with mass-balance geometry
+            % feedback (TestHJacobian.m), on its own and together with other h-dependent terms: second order with the exact nodal
+            % derivatives; with dabdh=0 the remainder drops to first order
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=testCase.Base ;
+            switch HJacobianOption
+                case "PenaltyAtIntegrationPoints"
+                    S.CtrlVar.ThicknessPenalty=true ;
+                    S.CtrlVar.ThicknessPenaltyNodal=false ;
+                case "PenaltyNodal"
+                    S.CtrlVar.ThicknessPenalty=true ;
+                    S.CtrlVar.ThicknessPenaltyNodal=true ;
+                case "LevelSetFeedback"
+                    S.CtrlVar.LevelSetMethod=true ;
+                    S.CtrlVar.LevelSetMethodAutomaticallyApplyMassBalanceFeedback=true ;
+                    S.F1.LSFMask=[] ;
+                    S.F0.LSFMask=[] ;
+            end
+            if Kernel
+                testCase.assertCompiledPathUsed(S.CtrlVar,S.MUA,"h")
+            end
+            Options.Print=false ;
+            Options.CtrlVar.MassBalanceGeometryFeedback=3 ;
+            Options.CtrlVar.dt=1 ;   % so that the term dt*theta*rho*da/dh is not negligible compared with rho
+            Options.CtrlVar.hMatrixAssembly=S.CtrlVar.hMatrixAssembly ;
+            Options.CtrlVar.hMatrixAssembly.CompiledKernel=Kernel ;
+            for WithDerivative=[true false]
+                writelines(["function [UserVar,as,ab,dasdh,dabdh]=DefineMassBalance(UserVar,CtrlVar,MUA,F)" ; NonlinearMassBalanceText(WithDerivative)],"DefineMassBalance.m") ;
+                clear DefineMassBalance
+                rehash ;
+                R=TestHJacobian(S.UserVar,S.CtrlVar,S.MUA,S.F0,S.F1,S.BCs,Options) ;
+                D=R.Directions(1) ;
+                What="h Jacobian, mass-balance feedback, "+HJacobianOption+", "+ternary(Kernel,"compiled","vectorised")+": " ;
+                if WithDerivative
+                    testCase.verifyGreaterThan(D.Order,1.8,What+sprintf("order %g (2 expected)",D.Order))
+                else
+                    testCase.verifyLessThan(D.Order,1.5,What+"with dabdh=0 the remainder should be first order (is the test sensitive?)")
+                end
+            end
+        end
+
+        function testHBasalFrictionalMeltCompiled(testCase,SlidingLaw)
+            % (7 Dec 2026) the compiled h assembly with the basal frictional melt (a_w at the integration points as inputs of hElementKernel.m)
+            % gives the same f0 and K as the vectorised MassContinuityEquationAssembly.m, for each sliding law
+            S=testCase.Base ;
+            S.CtrlVar.SlidingLaw=SlidingLaw ;
+            S.CtrlVar.BasalFrictionalMelt.isOn=true ;
+            S.CtrlVar.BasalFrictionalMelt.Fraction=100 ;
+            clear BasalFrictionalMeltIntPoints
+            testCase.verifySameHAssembly(S,"basal frictional melt, sliding law "+SlidingLaw)
+            clear BasalFrictionalMeltIntPoints
+        end
+
+        function testHJacobianBasalFrictionalMelt(testCase,Kernel)
+            % (7 Dec 2026) Taylor test of the h Jacobian (-uv-h- system) with the basal frictional melt: second order with the derivative of a_w
+            % with respect to h; first order with the derivatives set to zero (a copy of BasalFrictionalMeltRate.m in the working folder)
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=testCase.Base ;
+            if Kernel
+                testCase.assertCompiledPathUsed(S.CtrlVar,S.MUA,"h")
+            end
+            Options.Print=false ;
+            Options.CtrlVar.MassBalanceGeometryFeedback=0 ;
+            Options.CtrlVar.dt=1 ;
+            Options.CtrlVar.hMatrixAssembly=S.CtrlVar.hMatrixAssembly ;
+            Options.CtrlVar.hMatrixAssembly.CompiledKernel=Kernel ;
+            Options.CtrlVar.InverseMatrixAssembly=S.CtrlVar.InverseMatrixAssembly ;
+            Options.CtrlVar.InverseMatrixAssembly.CompiledKernel=false ;   % a_w from BasalFrictionalMeltIntPoint.m, so that the copy below is used
+            Options.CtrlVar.BasalFrictionalMelt=S.CtrlVar.BasalFrictionalMelt ;
+            Options.CtrlVar.BasalFrictionalMelt.isOn=true ;
+            Options.CtrlVar.BasalFrictionalMelt.Fraction=100 ;
+            for WithDerivative=[true false]
+                if ~WithDerivative
+                    writelines(["function [aw,dawdu,dawdv,dawdh]=BasalFrictionalMeltRate(CtrlVar,taux,tauy,dtauxdu,dtauxdv,dtauydu,dtauydv,dtauxdh,dtauydh,u,v,rho) %#ok<INUSL>" ; ...
+                        "c=CtrlVar.BasalFrictionalMelt.Fraction*CtrlVar.BasalFrictionalMelt.StressToPa/CtrlVar.BasalFrictionalMelt.LatentHeat ;" ; ...
+                        "aw=c*(taux.*u+tauy.*v)./rho ;" ; "dawdu=0*aw ;" ; "dawdv=0*aw ;" ; "dawdh=0*aw ;" ; "end"],"BasalFrictionalMeltRate.m") ;
+                end
+                clear BasalFrictionalMeltRate BasalFrictionalMeltIntPoints
+                rehash ;
+                R=TestHJacobian(S.UserVar,S.CtrlVar,S.MUA,S.F0,S.F1,S.BCs,Options) ;
+                D=R.Directions(1) ;
+                What="h Jacobian, basal frictional melt, "+ternary(Kernel,"compiled","vectorised")+": " ;
+                if WithDerivative
+                    testCase.verifyGreaterThan(D.Order,1.8,What+sprintf("order %g (2 expected)",D.Order))
+                else
+                    testCase.verifyLessThan(D.Order,1.5,What+"without the derivative of a_w the remainder should be first order (is the test sensitive?)")
+                end
+            end
+            delete("BasalFrictionalMeltRate.m") ;
+            clear BasalFrictionalMeltRate BasalFrictionalMeltIntPoints
+            rehash ;
+        end
+
         function testHComplexInputIsError(testCase)
             % complex-valued input is an error in the compiled h assembly (the kernel is compiled for real values), not a fallback
             S=testCase.Base ;
@@ -404,6 +712,23 @@ classdef TestUaCompiled < matlab.unittest.TestCase
             testCase.assertCompiledPathUsed(C,S.MUA,"h")
             F1=S.F1 ; F1.h=complex(F1.h,1e-30) ;
             testCase.verifyError(@() CallHAssembly(S.UserVar,S.RunInfo,C,S.MUA,S.F0,F1,S.BCs),"hMatrixAssemblyCompiled:ComplexInput")
+        end
+
+        function testInverseKernels(testCase,InverseKernel,TriNodes)
+            % (5 Dec 2026) the compiled kernel of a Hessian block of the inverse problem gives the same block as the vectorised function
+            testCase.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture) ;
+            S=SyntheticUvhState(TriNodes,20,[]) ;
+            [C,F,Psi_x,Psi_y,Meas]=InverseTestInputs(S) ;
+            C.InverseMatrixAssembly.CompiledKernel=true ;
+            [txt,ok]=evalc("CompiledAssemblyCheck(C,S.MUA,InverseKernel)") ;
+            testCase.assertTrue(ok,"the compiled "+InverseKernel+" kernel is not used, so the comparison would test nothing. "+strtrim(string(txt)))
+            Kc=InverseTestCall(InverseKernel,C,S.MUA,F,S.BCs,Psi_x,Psi_y,Meas) ;
+            C.InverseMatrixAssembly.CompiledKernel=false ;
+            Kv=InverseTestCall(InverseKernel,C,S.MUA,F,S.BCs,Psi_x,Psi_y,Meas) ;
+            for b=1:numel(Kv)
+                testCase.verifyNotEmpty(Kv{b},InverseKernel+": empty block")
+                testCase.verifyLessThan(RelDiff(Kv{b},Kc{b}),testCase.Tolerance,InverseKernel+sprintf(" (TriNodes=%i, output %i): compiled and vectorised differ",TriNodes,b))
+            end
         end
 
     end
@@ -494,6 +819,12 @@ classdef TestUaCompiled < matlab.unittest.TestCase
             m=[K+"Full_mex",K+"Ronly_mex",K+"Full_n3i6_mex",K+"Ronly_n3i6_mex"] ;
         end
 
+        function m=InverseMexFiles()
+            % (5 Dec 2026) the MEX files of the inverse kernels (both variants)
+            K=["Jqq","dFuvdA","dFuvdC","Fqq","FAA","FCC","FAuv","FCuv"]+"Kernel" ;
+            m=[K+"_mex",K+"_n3i6_mex"] ;
+        end
+
     end
 
 end
@@ -528,58 +859,61 @@ S.BCs=BoundaryConditions() ;
 S.BCs.ubFixedNode=bn ; S.BCs.ubFixedValue=S.F1.ub(bn) ; S.BCs.vbFixedNode=bn ; S.BCs.vbFixedValue=S.F1.vb(bn) ;
 end
 
-function S=SyntheticUvhState(TriNodes,nx,QuadratureDegree)
-% Small synthetic state for testing the uv and uvh assembly, on a 100 km x 50 km rectangle with nx x nx/2 cells (two triangles each):
-% bed from +400 m to -800 m (grounded upstream, floating downstream), thickness from 1000 m to 200 m with a patch thinning to about
-% ThickMin, a level-set field crossing the domain near x=90 km, melange fields, and velocities that are not a solution. F0 differs
-% slightly from F1 (thickness, velocities, mass balance), as at a time step.
-CtrlVar=Ua2D_DefaultParameters() ;
-CtrlVar.TriNodes=TriNodes ;
-CtrlVar.QuadratureRuleDegree=QuadratureDegree ;
-CtrlVar.dt=0.01 ; CtrlVar.time=0 ; CtrlVar.CurrentRunStepNumber=1 ;
-CtrlVar.Parallel.uvhAssembly.spmd.isOn=false ; CtrlVar.Parallel.uvAssembly.spmd.isOn=false ;
-CtrlVar.uvhMatrixAssembly.ZeroFields=false ; CtrlVar.uvhMatrixAssembly.Ronly=false ; CtrlVar.uvhMatrixAssembly.CompiledKernel=false ;
-CtrlVar.uvAssembly.ZeroFields=false ; CtrlVar.uvMatrixAssembly.Ronly=false ; CtrlVar.uvMatrixAssembly.CompiledKernel=false ;
-CtrlVar.hMatrixAssembly.CompiledKernel=false ;
-CtrlVar.InfoLevel=0 ; CtrlVar.InfoLevelNonLinIt=0 ; CtrlVar.doplots=0 ;
-CtrlVar.MUA.DecomposeMassMatrix=false ;   % not needed for the assembly (and not possible with a 1-point quadrature rule)
-
-L=100e3 ; W=50e3 ; ny=nx/2 ;
-[X,Y]=ndgrid(linspace(0,L,nx+1),linspace(-W/2,W/2,ny+1)) ;
-coordinates=[X(:) Y(:)] ;
-id=reshape(1:numel(X),nx+1,ny+1) ;
-n1=id(1:nx,1:ny) ; n2=id(2:nx+1,1:ny) ; n3=id(2:nx+1,2:ny+1) ; n4=id(1:nx,2:ny+1) ;
-connectivity=[n1(:) n3(:) n2(:) ; n1(:) n4(:) n3(:)] ;   % node order as Ua expects
-if TriNodes~=3
-    evalc("[coordinates,connectivity]=ChangeElementType(coordinates,connectivity,TriNodes);") ;
-end
-evalc("MUA=CreateMUA(CtrlVar,connectivity,coordinates);") ;
-
-x=MUA.coordinates(:,1) ; y=MUA.coordinates(:,2) ; n=MUA.Nnodes ; xi=x/L ; eta=y/W ;
-F1=UaFields ; F1.x=x ; F1.y=y ;
-F1.rho=917+zeros(n,1) ; F1.rhow=1030 ; F1.g=9.81/1000 ; F1.alpha=0 ;
-F1.S=zeros(n,1) ;
-F1.B=400-1200*xi+100*cos(2*pi*eta) ;
-h=1000*(1-0.8*xi)+50*sin(3*pi*xi).*cos(2*pi*eta) ;
-thin=min(1,2*max(0,1-((x-0.9*L).^2+(y-0.25*W).^2)/(10e3)^2)) ;    % a patch where the ice thins to about ThickMin
-F1.h=h.*(1-thin)+thin.*(CtrlVar.ThickMin*(1.3+0.5*sin(5*pi*xi).^2)) ;
-[F1.b,F1.s]=Calc_bs_From_hBS(CtrlVar,MUA,F1.h,F1.S,F1.B,F1.rho,F1.rhow) ;
-F1.ub=50+500*xi.^2+20*sin(2*pi*eta) ; F1.vb=30*sin(pi*xi).*cos(pi*eta) ; F1.ud=zeros(n,1) ; F1.vd=zeros(n,1) ;
-F1.AGlen=AGlenVersusTemp(-10)*(1+0.3*xi) ; F1.n=3+zeros(n,1) ;
-F1.C=0.01*(1+0.5*sin(2*pi*xi)) ; F1.m=3+zeros(n,1) ; F1.q=1+zeros(n,1) ; F1.muk=0.5+zeros(n,1) ; F1.V0=100+zeros(n,1) ;
-F1.as=0.3+zeros(n,1) ; F1.ab=-1*(F1.h<F1.rhow*(F1.S-F1.B)./F1.rho) ; F1.dasdh=zeros(n,1) ; F1.dabdh=zeros(n,1) ;
-F1.LSF=0.9*L-x+5e3*sin(2*pi*eta) ;
-F1.uo=0.3*F1.ub ; F1.vo=0.3*F1.vb ; F1.ua=5*F1.ub+10 ; F1.va=5*F1.vb-10 ;
-F1.Co=10*F1.C ; F1.mo=3+zeros(n,1) ; F1.Ca=100*F1.C ; F1.ma=3+zeros(n,1) ;
-F0=F1 ; F0.h=F1.h.*(1-0.01*cos(pi*xi)) ; F0.ub=0.98*F1.ub ; F0.vb=0.97*F1.vb ; F0.as=0.9*F1.as ;
-evalc("CtrlVar=SetSmoothFloorWidths(CtrlVar,F1);") ;
-
-S=struct("UserVar",[],"RunInfo",UaRunInfo,"CtrlVar",CtrlVar,"MUA",MUA,"F0",F0,"F1",F1,"l",UaLagrangeVariables,"BCs",BoundaryConditions()) ;
-end
 
 
 function lGL=NodalTestLength(S)
 % (2 Nov 2026) a smooth, spatially varying nodal transition length for the tests: lmin to lmin+20 m
 x=S.MUA.coordinates(:,1) ; y=S.MUA.coordinates(:,2) ; xn=(x-min(x))/(max(x)-min(x)) ; yn=(y-min(y))/(max(y)-min(y)) ;
 lGL=S.CtrlVar.GroundingLineTransition.lmin+20*(0.5+0.5*sin(2*pi*xn).*cos(2*pi*yn)) ;
+end
+
+function txt=NonlinearMassBalanceText(WithDerivative)
+% (3 Dec 2026) body of a DefineMassBalance.m with a non-linear mass balance a(h), so that da/dh varies within the elements.
+% With WithDerivative=false, dabdh is (wrongly) returned as zero, for the sensitivity check of the Jacobian test.
+txt=["as=0.3+0.2*sin(F.h/150) ; dasdh=0.2/150*cos(F.h/150) ;" ; "ab=-2e-6*F.h.^2 ; dabdh=-4e-6*F.h ;" ; "end"] ;
+if ~WithDerivative
+    txt(2)="ab=-2e-6*F.h.^2 ; dabdh=0*F.h ;" ;
+end
+end
+
+
+function [C,F,Psi_x,Psi_y,Meas]=InverseTestInputs(S)
+% (5 Dec 2026) inputs for the inverse kernels on the synthetic state: smooth, nonzero adjoint variables, data covariances (spatially
+% varying, so that the weights differ between nodes), inversion for log10(A) and log10(C), Weertman sliding, dh/dt data
+C=S.CtrlVar ; F=S.F1 ; n=S.MUA.Nnodes ; x=F.x ; y=F.y ; xi=(x-min(x))/(max(x)-min(x)) ; eta=(y-min(y))/(max(y)-min(y)) ;
+C.SlidingLaw="Weertman" ;
+C.Inverse.InvertFor="-logAGlen-logC-" ;
+C.Inverse.Measurements="-uv-dhdt-" ;
+C.Inverse.TestDirectAdjoint.isTrue=false ;
+Psi_x=1e-3*(1+sin(3*pi*xi).*cos(2*pi*eta)) ;
+Psi_y=1e-3*(0.5+cos(2*pi*xi).*sin(pi*eta)) ;
+Meas=struct() ;
+Meas.us=F.ub ; Meas.vs=F.vb ; Meas.usCov=spdiags((10+5*xi).^2,0,n,n) ; Meas.vsCov=Meas.usCov ;
+Meas.dhdt=zeros(n,1) ; Meas.dhdtCov=spdiags((0.5+eta).^2,0,n,n) ;
+end
+
+function K=InverseTestCall(Name,C,MUA,F,BCs,Psi_x,Psi_y,Meas)
+% (5 Dec 2026) calls the vectorised function Name (which uses the compiled kernel if C.InverseMatrixAssembly.CompiledKernel=true); all
+% outputs in a cell array
+switch Name
+    case "Jqq"
+        K={Jqq(C,MUA,F,BCs,Meas)} ;
+    case "dFuvdA"
+        K={dFuvdA(C,MUA,F)} ;
+    case "dFuvdC"
+        K={dFuvdC(C,MUA,F)} ;
+    case {"FAuv","FCuv"}
+        f=str2func(Name) ;
+        [K1,K2]=f(C,MUA,F,BCs,BCs,Psi_x,Psi_y) ;
+        K={K1,K2} ;
+    otherwise
+        f=str2func(Name) ;
+        K={f(C,MUA,F,BCs,BCs,Psi_x,Psi_y)} ;
+end
+end
+
+
+function C=S0CtrlVar()
+% (7 Dec 2026) default CtrlVar, for tests that only need the physical parameters
+C=Ua2D_DefaultParameters() ;
 end

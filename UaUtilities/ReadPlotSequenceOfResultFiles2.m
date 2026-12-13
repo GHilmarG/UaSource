@@ -83,7 +83,7 @@ arguments
     options.isCenterLineProfile logical= false ;
     options.VAFBoundary (:,2) double = NaN
     options.PlotPolygon (:,:) double = NaN
-
+    options.VideoFileDirectory (1,1) string = ""
 end
 
 % If no video file name given, create something sensible..
@@ -96,6 +96,15 @@ if options.VideoFileName==""
         options.VideoFileName="VideoFile"+options.PlotType+options.FileNameSubstring;
 
     end
+
+
+
+    if options.VideoFileDirectory==""
+        options.VideoFileDirectory=pwd;
+    end
+
+    options.VideoFileName = fullfile(options.VideoFileDirectory,options.VideoFileName);
+
 end
 
 % if no FileNameSubstring was given, include all *.mat files
@@ -893,7 +902,7 @@ while iFile<=nFiles   % loop over data
                 elseif contains(options.PlotType,"-dhdt-")
 
                     [~,cbarB]=PlotMeshScalarVariable(CtrlVar,MUA,F.dhdt) ;
-                    title(cbarB,"$dh/dt\, (\mathrm{m/yr})$",Interpreter="latex")  ;
+                    title(cbarB,"$\dot{h}\, (\mathrm{m/yr})$",Interpreter="latex")  ;
                     ax1=gca;
                     clim(ax1,[-10 10])
                     CM=cmocean('-balanced',25,'pivot',0) ; colormap(CM);
@@ -976,8 +985,8 @@ while iFile<=nFiles   % loop over data
 
                 hold on ;
 
-                [xGL,yGL,GLgeo]=PlotGroundingLines(CtrlVar,MUA,F.GF,GLgeo,xGL,yGL,'r',LineWidth=1.5);
-                hold on ; [xc,yc]=PlotCalvingFronts(CtrlVar,MUA,F,'k','LineWidth',1) ;
+                [xGL,yGL,GLgeo]=PlotGroundingLines(CtrlVar,MUA,F.GF,GLgeo,xGL,yGL,'r',LineWidth=1.5,DisplayName="Grounding lines");
+                hold on ; [xc,yc]=PlotCalvingFronts(CtrlVar,MUA,F,'k',LineWidth=1,DisplayName="Calving fronts");
 
 
 
@@ -998,8 +1007,10 @@ while iFile<=nFiles   % loop over data
 
                 end
 
-                plot(xGL0/CtrlVar.PlotXYscale,yGL0/CtrlVar.PlotXYscale,"r");
-                plot(xCF0/CtrlVar.PlotXYscale,yCF0/CtrlVar.PlotXYscale,"k");
+                plot(xGL0/CtrlVar.PlotXYscale,yGL0/CtrlVar.PlotXYscale,"r",DisplayName="Grounding lines at start");
+                plot(xCF0/CtrlVar.PlotXYscale,yCF0/CtrlVar.PlotXYscale,"k",DisplayName="Calving fronts at start");
+                [xh,yh]=CalcMuaFieldsContourLine(CtrlVar,MUA,F.h,1);
+                plot(xh/CtrlVar.PlotXYscale,yh/CtrlVar.PlotXYscale,"k",LineWidth=1.5,DisplayName="$h=1$\, m");
                 %%
                 if PlotMinThickLocations
                     plot(MUA.coordinates(ih,1)/CtrlVar.PlotXYscale,MUA.coordinates(ih,2)/CtrlVar.PlotXYscale,'.r');
@@ -1013,6 +1024,7 @@ while iFile<=nFiles   % loop over data
                 PlotLatLonGrid(1000,5/2,10);
                 axis off
                 ScaleBar();
+                lg=legend(Interpreter="latex",Location="best");
 
                 hold on ;  plot(options.PlotPolygon(:,1)/1000,options.PlotPolygon(:,2)/1000,color="k",LineStyle="--",LineWidth=2)
 
@@ -1147,7 +1159,7 @@ while iFile<=nFiles   % loop over data
 
                     xlabel("distance (km)",Interpreter="latex") ; ylabel("(m)",Interpreter="latex")
 
-                    plot(ax1,xProfile/1000,yProfile/1000,'m',LineStyle='--',LineWidth=1.5) ;
+                    plot(ax1,xProfile/1000,yProfile/1000,'m',LineStyle='--',LineWidth=1.5,DisplayName="Profile") ;
 
                 end
 
@@ -1411,7 +1423,7 @@ if CreateVideo
     close(vidObj);
     fprintf('\n video file closed \n')
     fprintf("Video file: %s  \n ",options.VideoFileName)
-    fprintf("saved in folder %s \n",pwd)
+   
 end
 
 

@@ -4,9 +4,17 @@
 
 
 
-function [I,dIdp,Psi_x,Psi_y,F,dFduv,MisfitInfo]=Misfit(CtrlVar,MUA,BCs,F,l,Priors,Meas,BCsAdjoint,dFduv)
+function [I,dIdp,Psi_x,Psi_y,F,dFduv,MisfitInfo]=Misfit(CtrlVar,MUA,BCs,F,l,Priors,Meas,BCsAdjoint,dFduv,dhdtIsCurrent)
 
-narginchk(9,9)
+persistent MuwCache MvwCache MeshKeyCache wuCache wvCache   % (5 Dec 2026) weighted mass matrices, see below
+
+% (5 Dec 2026) F.dhdt is taken as it is if the caller states that it is current (dhdtIsCurrent=true, as in JGH.m, which calculates it
+% for the same forward solution just before), and is otherwise calculated here as before (previously it was always calculated twice
+% per evaluation). The forward problem is still solved again below before the adjoint solve: skipping that repeated solve was tested
+% and made the solution less accurate, so that the finite-difference checks of TestInverseHessianEndToEnd.m failed in 4 of 5 cases.
+dhdtCurrent=nargin>=10 && ~isempty(dhdtIsCurrent) && dhdtIsCurrent ;
+
+narginchk(9,10)   % (5 Dec 2026) optional 10th input dhdtIsCurrent
 nargoutchk(6,7)
 
 
@@ -63,6 +71,8 @@ nargoutchk(6,7)
 
 
 DAI=[];
+dCIhdot=[] ;   % (7 Dec 2026) explicit derivative of the dh/dt misfit with respect to C (frictional melt), see below
+dHIhdot=[] ;   % (7 Dec 2026) derivative of the dh/dt misfit with respect to the water depth H=S-B at fixed h (frictional melt, inversion for B)
 DBI=[];
 DCI=[];
 dIdp=[] ;
@@ -73,7 +83,7 @@ Psi_x=[]; Psi_y=[];
 [is_uv_meas,is_dhdt_meas]=is_uv_dhdt_Meas(CtrlVar);
 [isA,isB,isC] = isABC(CtrlVar) ;
 
-if is_dhdt_meas
+if is_dhdt_meas && ~dhdtCurrent
     [~,F.dhdt]=dhdtExplicit([],CtrlVar,MUA,F,BCs);
 end
 
@@ -129,8 +139,19 @@ elseif is_uv_meas
     %
     wu=1./full(diag(Meas.usCov));
     wv=1./full(diag(Meas.vsCov));
-    [~,Muw]=GeneralizedMassAndStiffnessAssembly([],CtrlVar,MUA,wu,0,0,0);
-    [~,Mvw]=GeneralizedMassAndStiffnessAssembly([],CtrlVar,MUA,wv,0,0,0);
+    % (5 Dec 2026) Muw and Mvw depend only on the mesh and the data errors, which do not change during an inversion. They are
+    % therefore assembled once and reused while MUA (MeshKey, or the number of nodes and elements) and the weights are unchanged.
+    % Previously they were assembled at every evaluation of the cost function (about 5% of the time of an inversion).
+    MeshKeyNow=MisfitMeshKey(MUA) ;
+    if isempty(MuwCache) || ~isequal(MeshKeyNow,MeshKeyCache) || ~isequal(wu,wuCache) || ~isequal(wv,wvCache)
+        [~,MuwCache]=GeneralizedMassAndStiffnessAssembly([],CtrlVar,MUA,wu,0,0,0);
+        [~,MvwCache]=GeneralizedMassAndStiffnessAssembly([],CtrlVar,MUA,wv,0,0,0);
+        MeshKeyCache=MeshKeyNow ;
+        wuCache=wu ;
+        wvCache=wv ;
+    end
+    Muw=MuwCache ;
+    Mvw=MvwCache ;
 
     usres=F.ub-Meas.us;
     vsres=F.vb-Meas.vs;
@@ -159,7 +180,7 @@ if is_dhdt_meas
     % $$ \delta_u J_{\dot{h}} $$ and  $$ \delta_v J_{\dot{h}} $$ and
     %
     %
-    [Ihdot,duIhdot,dvIhdot,dhIhdot]=EvaluateJhdotAndDerivatives([],CtrlVar,MUA,F,BCs,Meas);
+    [Ihdot,duIhdot,dvIhdot,dhIhdot,dCIhdot,dHIhdot]=EvaluateJhdotAndDerivatives([],CtrlVar,MUA,F,BCs,Meas);
 
 end
 
@@ -262,6 +283,15 @@ if CtrlVar.Inverse.CalcGradI
                 dIdC_implicit=dIdCq(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y);
 
                 dIdC_explicit=0 ;      % This is the explicit derivative of the misfit term, I, with respect to C. There is no such dependency here
+                % (7 Dec 2026) With the basal melt due to frictional heating (CtrlVar.BasalFrictionalMelt) the modelled dh/dt depends on C directly,
+                % through the basal drag in a_w, so that the dh/dt misfit has an explicit derivative with respect to C (EvaluateJhdotAndDerivatives.m),
+                % here converted to log10(C) as dIdCq.m does for the implicit part.
+                if ~isempty(dCIhdot) && any(dCIhdot)
+                    dIdC_explicit=dCIhdot ;
+                    if contains(lower(CtrlVar.Inverse.InvertFor),'logc')
+                        dIdC_explicit=log(10)*F.C.*dIdC_explicit ;
+                    end
+                end
                 % as the misfit term I is not an explicit function of C, so this equals to zero.
                 % Note, that there is an explicit dependency on C in the regularization term, but this is added elsewhere (in the
                 % Regularisation.m function)
@@ -291,6 +321,10 @@ if CtrlVar.Inverse.CalcGradI
                 [~,dhdB]=dGeometrydB(CtrlVar,F.s,F.S,F.B,F.b,F.rho,F.rhow);
              
                 dIdB_explicit=dhdB.*dhIhdot;  % The Ihdot misfit term includes an explicit dependency on B, which is here accounted for.
+                % (7 Dec 2026) with the basal frictional melt, a_w also depends on B through the water depth H=S-B at fixed h (dH/dB=-1)
+                if ~isempty(dHIhdot)
+                    dIdB_explicit=dIdB_explicit-dHIhdot ;
+                end
 
                 DBI=dIdB_implicit+dIdB_explicit;
             
@@ -317,3 +351,13 @@ end
 end
 
 
+
+
+function Key=MisfitMeshKey(MUA)
+% (5 Dec 2026) identifies the mesh for the cache of the weighted mass matrices
+if isfield(MUA,"MeshKey") && ~isempty(MUA.MeshKey)
+    Key=MUA.MeshKey ;
+else
+    Key=[MUA.Nnodes MUA.Nele] ;
+end
+end

@@ -266,6 +266,7 @@ if isC
     dpC=log10(F.C)  -log10(Priors.C);
     RC=full(0.5*dpC'*QC*dpC);            % costs function term
     dRdC=(QC*dpC);                       % derivative,
+ 
 else
 
     RC=0;

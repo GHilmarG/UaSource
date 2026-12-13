@@ -269,12 +269,20 @@ if CtrlVar.InverseRun
     %
     % for example : "-A-C-"  -> "-AGlen-C-"
 
+    % (12 Dec 2026) checked before the validation below, which would otherwise reject "-AGlen-" as not a valid value, so that the
+    % helpful message is given
+    if contains(CtrlVar.Inverse.InvertFor,"-AGlen-")
+        error("CtrlVarValidityCheck:OptionOutdated","The AGlen inversion no longer supported, use logAGlen inversion instead. ")
+    end
+
     [CtrlVar.Inverse.InvertFor,status]=SearchAndReplaceInverseFieldsInCtrlVar(CtrlVar.Inverse.InvertFor);
 
     if ~status
         fprintf(" CtrlVar.Inverse.InvertFor does not appear to have a valid value.\n")
         fprintf(" CtrlVar.Inverse.InvertFor=%s \n",CtrlVar.Inverse.InvertFor)
-        error("CtrlVarValidityCheck:CtrlVar.Inverse.InvertForInvalid")
+        % (12 Dec 2026) with an identifier (previously error("CtrlVarValidityCheck:CtrlVar.Inverse.InvertForInvalid"), which MATLAB
+        % takes as the message, without an identifier)
+        error("CtrlVarValidityCheck:InvertForInvalid","CtrlVar.Inverse.InvertFor=%s is not a valid value.",CtrlVar.Inverse.InvertFor)
     end
 
 
@@ -284,7 +292,8 @@ if CtrlVar.InverseRun
     if ~status
         fprintf(" CtrlVar.Inverse.Regularize.Field does not appear to have a valid value.\n")
         fprintf(" CtrlVar.Inverse.Regularize.Field=%s \n",CtrlVar.Inverse.Regularize.Field);
-        error("CtrlVarValidityCheck:CtrlVar.Inverse.Regularize.Field")
+        % (12 Dec 2026) with an identifier, as above
+        error("CtrlVarValidityCheck:RegularizeFieldInvalid","CtrlVar.Inverse.Regularize.Field=%s is not a valid value.",CtrlVar.Inverse.Regularize.Field)
     end
 
     if strcmpi(CtrlVar.Inverse.DataMisfit.GradientCalculation,"fixpoint")
@@ -854,4 +863,13 @@ if isfield(CtrlVar,'MinNumberOfNewlyIntroducedActiveThicknessConstraints')
         'The field CtrlVar.MinNumberOfNewlyIntroducedActiveThicknessConstraints is no longer used (removed 9 Oct 2026). Small updates of the active set are no longer discarded.')
 end
 
+
+%% (7 Dec 2026) basal melt due to frictional heating: so far only in the uvh solver
+if isfield(CtrlVar,"BasalFrictionalMelt") && isfield(CtrlVar.BasalFrictionalMelt,"isOn") && CtrlVar.BasalFrictionalMelt.isOn
+    if CtrlVar.BasalFrictionalMelt.LatentHeat<=0 || CtrlVar.BasalFrictionalMelt.StressToPa<=0 || CtrlVar.BasalFrictionalMelt.Fraction<0
+        error("CtrlVarValidityCheck:BasalFrictionalMelt","CtrlVar.BasalFrictionalMelt: LatentHeat and StressToPa must be positive, and Fraction non-negative.")
+    end
+    % (7 Dec 2026) inverse problem: implemented for the inversion for A, B and C with dh/dt data (-nodal-integral- method; the other
+    % methods stop in EvaluateJhdotAndDerivatives.m)
+end
 end

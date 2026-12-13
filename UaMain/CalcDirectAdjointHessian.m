@@ -195,13 +195,10 @@ if Sensitivites
         % without the forward-model term F^{pq} and without the part of J^{pq} proportional to the residuals. This is non-zero only
         % when inverting for B with dh/dt measurements, as J_hdot depends on both q=(u,v) and h(B), see JhdotBq.m. Previously this
         % term was omitted, and the Gauss-Newton Hessian was then not the Gauss-Newton approximation of the full Hessian.
-        [isA,isB,~] = isABC(CtrlVar);
+        % (7 Dec 2026) the data part of K_pq as in AssembleHessianBlocks.m (Jpq.m: B rows, and C rows with the basal frictional melt)
         [~,is_dhdt_meas]=is_uv_dhdt_Meas(CtrlVar) ;
-        if isB && is_dhdt_meas
-            nA=isA*MUA.Nnodes ;
-            KJpq=sparse(size(H,1),2*MUA.Nnodes) ;
-            KJpq(nA+(1:MUA.Nnodes),:)=JhdotBq(CtrlVar,MUA,F,Meas,true) ;
-            KJpqxi=KJpq*xi ;
+        if is_dhdt_meas
+            KJpqxi=Jpq(CtrlVar,MUA,F,Meas,true)*xi ;
             H=H+KJpqxi+KJpqxi' ;
         end
 

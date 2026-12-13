@@ -1,4 +1,4 @@
-function Blocks=AssembleHessianBlocks(CtrlVar,MUA,F,BCs,l,Priors,Meas,BCsAdjoint,Psi_x,Psi_y,Type,K)
+function Blocks=AssembleHessianBlocks(CtrlVar,MUA,F,BCs,l,Priors,Meas,BCsAdjoint,Psi_x,Psi_y,Type,K,dIdp)
 
 %%
 %
@@ -57,7 +57,7 @@ function Blocks=AssembleHessianBlocks(CtrlVar,MUA,F,BCs,l,Priors,Meas,BCsAdjoint
 %
 %%
 
-narginchk(10,12)
+narginchk(10,13)   % (5 Dec 2026) optional 13th input: dIdp, see the call of Fpp below
 
 if nargin<11 || isempty(Type)
     Type="-GN-";
@@ -124,15 +124,21 @@ if Type=="-full-"
 else
     Kpq=sparse(Np,2*N) ;
 end
-if isB && is_dhdt_meas
-    iB=isA*N+(1:N) ;
-    Kpq(iB,:)=Kpq(iB,:)+JhdotBq(CtrlVar,MUA,F,Meas,Type=="-GN-") ;
-end
+% (7 Dec 2026) data part (dh/dt misfit), shared with Hess_qp.m and CalcDirectAdjointHessian.m (Jpq.m: B rows, and C rows with the
+% basal frictional melt)
+Kpq=Kpq+Jpq(CtrlVar,MUA,F,Meas,Type=="-GN-") ;
 
 %% K_pp
+% (7 Dec 2026) Jpp.m includes the C-C and C-B blocks of the basal frictional melt (JhdotC.m)
 Kpp=Jpp(CtrlVar,MUA,F,Meas,Type=="-GN-") ;   % (18 Nov 2026) Gauss-Newton: without the residual term of the dh/dt misfit (JhdotBB.m)
 if Type=="-full-"
-    Kpp=Kpp+Fpp(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y) ;
+    % (5 Dec 2026) The A and C parts of the misfit gradient dIdp (JGHouts.dIdp, passed by HessianVectorProductSetup.m) are passed on to
+    % FAA.m and FCC.m, which otherwise calculate them again (dIdAq.m, dIdCq.m).
+    bA=[] ; bC=[] ;
+    if nargin>=13 && ~isempty(dIdp)
+        [bA,bC]=SplitGradient(CtrlVar,MUA,dIdp) ;
+    end
+    Kpp=Kpp+Fpp(CtrlVar,MUA,F,BCs,BCsAdjoint,Psi_x,Psi_y,bA,bC) ;
 end
 
 %% factorisation of K, reused for all solves
@@ -185,6 +191,7 @@ Blocks.Kqq=Kqq ; Blocks.KqqAG=KqqAG ; Blocks.Kqqw=Kqqw ; Blocks.Kpq=Kpq ; Blocks
 % (23 Nov 2026) spatially correlated velocity errors: the correction -A K^{-1} A to the velocity part of K_qq (for u and v), applied
 % in HessianVectorProduct.m, see CorrelatedPointDataMisfit.m (the same factors for u and v if the errors are equal)
 Blocks.KqqCorrU=[] ; Blocks.KqqCorrV=[] ;
+
 if contains(CtrlVar.Inverse.Measurements,"-uv-") && is_uv_points_misfit(CtrlVar) && ~isempty(Meas.uvCorr)
     [~,~,Blocks.KqqCorrU]=CorrelatedPointDataMisfit(CtrlVar,MUA,Meas.uvO,Meas.usData,Meas.usErr,F.ub+F.ud,Meas.uvCorr) ;
     [~,~,Blocks.KqqCorrV]=CorrelatedPointDataMisfit(CtrlVar,MUA,Meas.uvO,Meas.vsData,Meas.vsErr,F.vb+F.vd,Meas.uvCorr) ;
@@ -193,4 +200,22 @@ Blocks.dA=dA ; Blocks.dAT=dAT ;
 Blocks.Type=Type ; Blocks.Np=Np ; Blocks.N=N ;
 Blocks.CtrlVar=CtrlVar ;
 
+end
+
+
+function [bA,bC]=SplitGradient(CtrlVar,MUA,dIdp)
+% (5 Dec 2026) the A and C parts of a gradient with respect to p=[log10(A) ; B ; log10(C)] (only the fields inverted for)
+[isA,isB,isC]=isABC(CtrlVar) ;
+N=MUA.Nnodes ;
+bA=[] ;
+bC=[] ;
+if numel(dIdp)~=N*(isA+isB+isC)
+    return
+end
+if isA
+    bA=dIdp(1:N) ;
+end
+if isC
+    bC=dIdp(N*(isA+isB)+1:N*(isA+isB+1)) ;
+end
 end

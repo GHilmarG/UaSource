@@ -65,7 +65,16 @@ else
 end
 
 
-if CtrlVar.MUA.AssemblyPattern.uv || CtrlVar.MUA.AssemblyPattern.uvh || (isfield(CtrlVar.MUA.AssemblyPattern,"h") && CtrlVar.MUA.AssemblyPattern.h)
+% (30 Nov 2026) If CtrlVar.MUA.AssemblyPattern.Defer is true, the assembly patterns are not built here but left empty. This is used by
+% AdaptMesh2025.m during the adapt-mesh iterations, where most meshes are only intermediate. The patterns are then built by UpdateMUA.m
+% (when called with Defer false) for the meshes that are used in a solve.
+MUA.uvAssemblyPattern=[];
+MUA.uvhAssemblyPattern=[];
+MUA.hAssemblyPattern=[];
+
+DeferPatterns=isfield(CtrlVar.MUA.AssemblyPattern,"Defer") && CtrlVar.MUA.AssemblyPattern.Defer ;
+
+if ~DeferPatterns && (CtrlVar.MUA.AssemblyPattern.uv || CtrlVar.MUA.AssemblyPattern.uvh || (isfield(CtrlVar.MUA.AssemblyPattern,"h") && CtrlVar.MUA.AssemblyPattern.h))
     [MUA.uvAssemblyPattern,MUA.uvhAssemblyPattern,MUA.hAssemblyPattern]=AssemblyPatternCache(CtrlVar,MUA);   % (31 Oct 2026) and the h pattern
 end
 

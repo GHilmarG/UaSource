@@ -25,7 +25,20 @@ function varargout=ProjectFintOntoNodes(CtrlVar,MUA,varargin)
 %       Even if element quantity is positive everywhere, it is nevertheless 
 %       possible that the projection on the nodes can be (slightly) negative.
 %       
+% The older calling form, without CtrlVar,
+%
+%  [exxNod,eyyNod,exyNod,eNod]=ProjectFintOntoNodes(MUA,exx,eyy,exy,e)
+%
+% is still accepted. (CtrlVar is not used in the projection.)
+%
 %%
+
+% Backwards compatibility: accept the older calling form ProjectFintOntoNodes(MUA,f1,f2,...), where the first input is the mesh
+if isstruct(CtrlVar) && isfield(CtrlVar,"connectivity") && isfield(CtrlVar,"Nele")
+    varargin=[{MUA} varargin];
+    MUA=CtrlVar;
+    CtrlVar=[];
+end
 
 nVarargs = length(varargin);
 varargout = cell(nVarargs);

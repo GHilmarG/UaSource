@@ -204,11 +204,11 @@ if UseCompiledKernel
     % (eg NaN in the matrix) are passed on, as with the vectorised assembly.
     try
 
-    if nargout>4   % basal drag, effective viscosity and floating mask at the integration points requested (eg by CalcBasalTraction.m)
-        [R,KdFuvhduvh,tauxInt,tauyInt,etaInt,HeInt]=uvhMatrixAssemblyCompiled(CtrlVar,MUA,F0,F1,BCs1,LSFMask,dadh,Ronly,RK,KernelFull,KernelRonly) ;
-    else
-        [R,KdFuvhduvh]=uvhMatrixAssemblyCompiled(CtrlVar,MUA,F0,F1,BCs1,LSFMask,dadh,Ronly,RK,KernelFull,KernelRonly) ;
-    end
+        if nargout>4   % basal drag, effective viscosity and floating mask at the integration points requested (eg by CalcBasalTraction.m)
+            [R,KdFuvhduvh,tauxInt,tauyInt,etaInt,HeInt]=uvhMatrixAssemblyCompiled(CtrlVar,MUA,F0,F1,BCs1,LSFMask,dadh,Ronly,RK,KernelFull,KernelRonly) ;
+        else
+            [R,KdFuvhduvh]=uvhMatrixAssemblyCompiled(CtrlVar,MUA,F0,F1,BCs1,LSFMask,dadh,Ronly,RK,KernelFull,KernelRonly) ;
+        end
 
     catch ME
         if ~strcmp(ME.identifier,"UaCompiled:KernelFailed")
@@ -230,274 +230,274 @@ if UseCompiledKernel
 
 else   % vectorised assembly (loop over integration points), as before
 
-ndim=2;  neq=3*MUA.Nnodes;
-neqx=MUA.Nnodes ;
+    ndim=2;  neq=3*MUA.Nnodes;
+    neqx=MUA.Nnodes ;
 
-hnod=reshape(F1.h(MUA.connectivity,1),MUA.Nele,MUA.nod);   % Nele x nod
-unod=reshape(F1.ub(MUA.connectivity,1),MUA.Nele,MUA.nod);
-vnod=reshape(F1.vb(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    hnod=reshape(F1.h(MUA.connectivity,1),MUA.Nele,MUA.nod);   % Nele x nod
+    unod=reshape(F1.ub(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    vnod=reshape(F1.vb(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-LSFMasknod=reshape(LSFMask(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    LSFMasknod=reshape(LSFMask(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-hBCsMasknod=zeros(MUA.Nnodes,1) ;
-hBCsMasknod(BCs1.hFixedNode)=1;
-hBCsMasknod(BCs1.hPosNode)=1;
-hBCsMasknod=reshape(hBCsMasknod(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    hBCsMasknod=zeros(MUA.Nnodes,1) ;
+    hBCsMasknod(BCs1.hFixedNode)=1;
+    hBCsMasknod(BCs1.hPosNode)=1;
+    hBCsMasknod=reshape(hBCsMasknod(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-% hBCs=BCs.hFixedNode;BCs.hPosNode]
+    % hBCs=BCs.hFixedNode;BCs.hPosNode]
 
-if CtrlVar.IncludeMelangeModelPhysics
+    if CtrlVar.IncludeMelangeModelPhysics
 
-    uonod=reshape(F1.uo(MUA.connectivity,1),MUA.Nele,MUA.nod);
-    vonod=reshape(F1.vo(MUA.connectivity,1),MUA.Nele,MUA.nod);
+        uonod=reshape(F1.uo(MUA.connectivity,1),MUA.Nele,MUA.nod);
+        vonod=reshape(F1.vo(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-    uanod=reshape(F1.ua(MUA.connectivity,1),MUA.Nele,MUA.nod);
-    vanod=reshape(F1.va(MUA.connectivity,1),MUA.Nele,MUA.nod);
+        uanod=reshape(F1.ua(MUA.connectivity,1),MUA.Nele,MUA.nod);
+        vanod=reshape(F1.va(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-end
-
-
-
-Cnod=reshape(F1.C(MUA.connectivity,1),MUA.Nele,MUA.nod);
-mnod=reshape(F1.m(MUA.connectivity,1),MUA.Nele,MUA.nod);
-
-if ~isempty(F1.q)
-    qnod=reshape(F1.q(MUA.connectivity,1),MUA.Nele,MUA.nod);
-else
-    qnod=[];
-end
-
-if ~isempty(F1.muk)
-    muknod=reshape(F1.muk(MUA.connectivity,1),MUA.Nele,MUA.nod);
-else
-    muknod=[];
-end
-
-if ~isempty(F1.V0)
-    V0nod=reshape(F1.V0(MUA.connectivity,1),MUA.Nele,MUA.nod);
-else
-    V0nod=[];
-end
-
-
-if CtrlVar.IncludeMelangeModelPhysics
-
-    Conod=reshape(F1.Co(MUA.connectivity,1),MUA.Nele,MUA.nod);
-    monod=reshape(F1.mo(MUA.connectivity,1),MUA.Nele,MUA.nod);
-    Canod=reshape(F1.Ca(MUA.connectivity,1),MUA.Nele,MUA.nod);
-    manod=reshape(F1.ma(MUA.connectivity,1),MUA.Nele,MUA.nod);
-
-end
-
-AGlennod=reshape(F1.AGlen(MUA.connectivity,1),MUA.Nele,MUA.nod);
-nnod=reshape(F1.n(MUA.connectivity,1),MUA.Nele,MUA.nod);
-
-Snod=reshape(F1.S(MUA.connectivity,1),MUA.Nele,MUA.nod);
-Bnod=reshape(F1.B(MUA.connectivity,1),MUA.Nele,MUA.nod);
-
-h0nod=reshape(F0.h(MUA.connectivity,1),MUA.Nele,MUA.nod);
-u0nod=reshape(F0.ub(MUA.connectivity,1),MUA.Nele,MUA.nod);
-v0nod=reshape(F0.vb(MUA.connectivity,1),MUA.Nele,MUA.nod);
-as0nod=reshape(F0.as(MUA.connectivity,1),MUA.Nele,MUA.nod);
-ab0nod=reshape(F0.ab(MUA.connectivity,1),MUA.Nele,MUA.nod);
-
-as1nod=reshape(F1.as(MUA.connectivity,1),MUA.Nele,MUA.nod);
-ab1nod=reshape(F1.ab(MUA.connectivity,1),MUA.Nele,MUA.nod);
-dadhnod=reshape(dadh(MUA.connectivity,1),MUA.Nele,MUA.nod);
-rhonod=reshape(F1.rho(MUA.connectivity,1),MUA.Nele,MUA.nod);
-bnod=reshape(F1.b(MUA.connectivity,1),MUA.Nele,MUA.nod);
-%dudtnod=reshape(F1.dubdt(MUA.connectivity,1),MUA.Nele,MUA.nod);
-%dvdtnod=reshape(F1.dvbdt(MUA.connectivity,1),MUA.Nele,MUA.nod);
-
-
-ca=cos(alpha); sa=sin(alpha);
-
-
-
-if ~Ronly
-    Kxu=zeros(MUA.Nele,MUA.nod,MUA.nod); Kxv=zeros(MUA.Nele,MUA.nod,MUA.nod);  Kxh=zeros(MUA.Nele,MUA.nod,MUA.nod);
-    Kyu=zeros(MUA.Nele,MUA.nod,MUA.nod); Kyv=zeros(MUA.Nele,MUA.nod,MUA.nod);  Kyh=zeros(MUA.Nele,MUA.nod,MUA.nod);
-    Khu=zeros(MUA.Nele,MUA.nod,MUA.nod); Khv=zeros(MUA.Nele,MUA.nod,MUA.nod);  Khh=zeros(MUA.Nele,MUA.nod,MUA.nod);
-else
-    Kxu=[]; Kxv=[];  Kxh=[];
-    Kyu=[]; Kyv=[];  Kyh=[];
-    Khu=[]; Khv=[];  Khh=[];
-end
-
-Tx=zeros(MUA.Nele,MUA.nod);  Ty=zeros(MUA.Nele,MUA.nod); Fx=zeros(MUA.Nele,MUA.nod);  Fy=zeros(MUA.Nele,MUA.nod); Th=zeros(MUA.Nele,MUA.nod);  Fh=zeros(MUA.Nele,MUA.nod);
-
-Tx0=Tx ;Fx0=Fx; Ty0=Ty ; Fy0=Fy; Th0=Th ;Fh0=Fh;
-Kxu0=Kxu ; Kxv0=Kxv ; Kyu0=Kyu ; Kyv0=Kyv ; Kxh0=Kxh ; Kyh0=Kyh ; Khu0=Khu ; Khv0=Khv ; Khh0=Khh;
-
-if nargout> 4
-    tauxInt=zeros(MUA.Nele,MUA.nip) ;
-    tauyInt=zeros(MUA.Nele,MUA.nip) ;
-    etaInt=zeros(MUA.Nele,MUA.nip) ;
-    HeInt=zeros(MUA.Nele,MUA.nip) ;
-else
-    tauxInt=[];
-    tauyInt=[];
-    etaInt=[];
-    HeInt=[];
-end
-
-
-% adding contribution from each form function for every element. The number of form functions equals the number of nodes, so
-% the outputs have the dimension ele x nodes
-kHeIP=IntegrationPointkH(CtrlVar,MUA,F0) ;   % (2 Nov 2026) kH=1/l at the integration points (scalar, or Nele x nip from F0.lGL)
-for Iint=1:MUA.nip
-
-    [Tx1,Fx1,Ty1,Fy1,Th1,Fh1,Kxu1,Kxv1,Kyu1,Kyv1,Kxh1,Kyh1,Khu1,Khv1,Khh1,tauxI,tauyI,etaI,HeI]=...
-        uvhAssemblyIntPointImplicitSUPG_v2(Iint,ndim,MUA,...
-        bnod,hnod,unod,vnod,AGlennod,nnod,Cnod,mnod,qnod,muknod,V0nod,h0nod,u0nod,v0nod,as0nod,ab0nod,as1nod,ab1nod,dadhnod,Bnod,Snod,rhonod,...
-        LSFMasknod,hBCsMasknod,...
-        uonod,vonod,Conod,monod,uanod,vanod,Canod,manod,...
-        CtrlVar,rhow,g,Ronly,ca,sa,dt,kHeIP(:,min(Iint,end)),...
-        Tx0,Fx0,Ty0,Fy0,Th0,Fh0,Kxu0,Kxv0,Kyu0,Kyv0,Kxh0,Kyh0,Khu0,Khv0,Khh0);
-
-    Tx=Tx+Tx1;  Fx=Fx+Fx1;
-    Ty=Ty+Ty1;  Fy=Fy+Fy1;
-    Th=Th+Th1;  Fh=Fh+Fh1;
-
-    Kxu=Kxu+Kxu1;        Kxv=Kxv+Kxv1;
-    Kyu=Kyu+Kyu1;        Kyv=Kyv+Kyv1;
-    Kxh=Kxh+Kxh1;        Kyh=Kyh+Kyh1;
-    Khu=Khu+Khu1;        Khv=Khv+Khv1;        Khh=Khh+Khh1;
-
-    if nargout> 4
-        tauxInt(:,Iint)=tauxI;
-        tauyInt(:,Iint)=tauyI;
-        etaInt(:,Iint)=etaI;
-        HeInt(:,Iint)=HeI;
     end
 
-end
 
 
-if ~isfield(CtrlVar,"OnlyCalcBasalDragAndEffectiveViscosity")
-    CtrlVar.OnlyCalcBasalDragAndEffectiveViscosity=false;
-end
+    Cnod=reshape(F1.C(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    mnod=reshape(F1.m(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-
-if CtrlVar.OnlyCalcBasalDragAndEffectiveViscosity
-
-    R=[] ; KdFuvhduvh=[] ;
-    return
-
-end
-
-
-
-
-%% assemble right-hand side (fewer sparse calls, 30 Jan 2023)
-
-iR=zeros(MUA.nod*MUA.Nele*3,1,"uint32");
-
-Tval=zeros(MUA.nod*MUA.Nele*3,1);
-Fval=zeros(MUA.nod*MUA.Nele*3,1);
-istak=0;
-
-for Inod=1:MUA.nod
-
-
-    iR(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod);
-
-
-    Tval(istak+1:istak+MUA.Nele)=Tx(:,Inod);
-    Fval(istak+1:istak+MUA.Nele)=Fx(:,Inod);
-
-    istak=istak+MUA.Nele;
-    iR(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+neqx;
-    Tval(istak+1:istak+MUA.Nele)=Ty(:,Inod);
-    Fval(istak+1:istak+MUA.Nele)=Fy(:,Inod);
-
-    istak=istak+MUA.Nele;
-    iR(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+2*neqx;
-    Tval(istak+1:istak+MUA.Nele)=Th(:,Inod);
-    Fval(istak+1:istak+MUA.Nele)=Fh(:,Inod);
-
-    istak=istak+MUA.Nele;
-
-
-end
-
-
-Tint=accumarray(iR,Tval,[neq 1]);   % full: was sparse with density ~0.92
-Fext=accumarray(iR,Fval,[neq 1]);   % full: was sparse with density ~0.92
-
-
-
-
-%%
-
-R=Tint-Fext;
-if any(isnan(R)) ||  any(isnan(Tint)) || any(isnan(Fext))
-
-    fprintf("nan in R or Tint or Fext")
-
-end
-% R=Tint-Fext;
-% Tint=[Tx ; Ty ; Th] ;
-% Rint=[Fx ; Fy ; Fh] ;
-
-if ~Ronly
-
-
-
-
-    if isfield(MUA,"uvhAssemblyPattern") && ~isempty(MUA.uvhAssemblyPattern)
-        % cached sparsity pattern.  Block order must match
-        % MUA.uvhAssemblyPattern.blocks, i.e. row-major (u,v,h)x(u,v,h).
-        P=MUA.uvhAssemblyPattern;
-        Xval=[Kxu(:);Kxv(:);Kxh(:);Kyu(:);Kyv(:);Kyh(:);Khu(:);Khv(:);Khh(:)];
-
-        KdFuvhduvh=sparse(P.i0,P.j0,accumarray(P.map,Xval,[P.nk 1]),neq,neq);
+    if ~isempty(F1.q)
+        qnod=reshape(F1.q(MUA.connectivity,1),MUA.Nele,MUA.nod);
     else
-        %Iind=zeros(9*MUA.nod*MUA.nod*MUA.Nele,1); Jind=zeros(9*MUA.nod*MUA.nod*MUA.Nele,1);
-        Iind=zeros(9*MUA.nod*MUA.nod*MUA.Nele,1,"uint32"); Jind=zeros(9*MUA.nod*MUA.nod*MUA.Nele,1,"uint32");
+        qnod=[];
+    end
 
-        Xval=zeros(9*MUA.nod*MUA.nod*MUA.Nele,1);
-        istak=0;
-        for Inod=1:MUA.nod
-            for Jnod=1:MUA.nod
+    if ~isempty(F1.muk)
+        muknod=reshape(F1.muk(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    else
+        muknod=[];
+    end
 
-                Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod); Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod); Xval(istak+1:istak+MUA.Nele)=Kxu(:,Jnod,Inod);
-                istak=istak+MUA.Nele;
+    if ~isempty(F1.V0)
+        V0nod=reshape(F1.V0(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    else
+        V0nod=[];
+    end
 
-                Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod); Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+neqx; Xval(istak+1:istak+MUA.Nele)=Kxv(:,Jnod,Inod);
-                istak=istak+MUA.Nele;
 
-                Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod); Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+2*neqx; Xval(istak+1:istak+MUA.Nele)=Kxh(:,Jnod,Inod);
-                istak=istak+MUA.Nele;
+    if CtrlVar.IncludeMelangeModelPhysics
 
-                Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod); Xval(istak+1:istak+MUA.Nele)=Kyu(:,Jnod,Inod);
-                istak=istak+MUA.Nele;
+        Conod=reshape(F1.Co(MUA.connectivity,1),MUA.Nele,MUA.nod);
+        monod=reshape(F1.mo(MUA.connectivity,1),MUA.Nele,MUA.nod);
+        Canod=reshape(F1.Ca(MUA.connectivity,1),MUA.Nele,MUA.nod);
+        manod=reshape(F1.ma(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-                Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+neqx; Xval(istak+1:istak+MUA.Nele)=Kyv(:,Jnod,Inod);
-                istak=istak+MUA.Nele;
+    end
 
-                Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+2*neqx; Xval(istak+1:istak+MUA.Nele)=Kyh(:,Jnod,Inod);
-                istak=istak+MUA.Nele;
+    AGlennod=reshape(F1.AGlen(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    nnod=reshape(F1.n(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-                Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+2*neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod); Xval(istak+1:istak+MUA.Nele)=Khu(:,Jnod,Inod);
-                istak=istak+MUA.Nele;
+    Snod=reshape(F1.S(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    Bnod=reshape(F1.B(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-                Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+2*neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+neqx; Xval(istak+1:istak+MUA.Nele)=Khv(:,Jnod,Inod);
-                istak=istak+MUA.Nele;
+    h0nod=reshape(F0.h(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    u0nod=reshape(F0.ub(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    v0nod=reshape(F0.vb(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    as0nod=reshape(F0.as(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    ab0nod=reshape(F0.ab(MUA.connectivity,1),MUA.Nele,MUA.nod);
 
-                Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+2*neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+2*neqx; Xval(istak+1:istak+MUA.Nele)=Khh(:,Jnod,Inod);
-                istak=istak+MUA.Nele;
+    as1nod=reshape(F1.as(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    ab1nod=reshape(F1.ab(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    dadhnod=reshape(dadh(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    rhonod=reshape(F1.rho(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    bnod=reshape(F1.b(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    %dudtnod=reshape(F1.dubdt(MUA.connectivity,1),MUA.Nele,MUA.nod);
+    %dvdtnod=reshape(F1.dvbdt(MUA.connectivity,1),MUA.Nele,MUA.nod);
+
+
+    ca=cos(alpha); sa=sin(alpha);
+
+
+
+    if ~Ronly
+        Kxu=zeros(MUA.Nele,MUA.nod,MUA.nod); Kxv=zeros(MUA.Nele,MUA.nod,MUA.nod);  Kxh=zeros(MUA.Nele,MUA.nod,MUA.nod);
+        Kyu=zeros(MUA.Nele,MUA.nod,MUA.nod); Kyv=zeros(MUA.Nele,MUA.nod,MUA.nod);  Kyh=zeros(MUA.Nele,MUA.nod,MUA.nod);
+        Khu=zeros(MUA.Nele,MUA.nod,MUA.nod); Khv=zeros(MUA.Nele,MUA.nod,MUA.nod);  Khh=zeros(MUA.Nele,MUA.nod,MUA.nod);
+    else
+        Kxu=[]; Kxv=[];  Kxh=[];
+        Kyu=[]; Kyv=[];  Kyh=[];
+        Khu=[]; Khv=[];  Khh=[];
+    end
+
+    Tx=zeros(MUA.Nele,MUA.nod);  Ty=zeros(MUA.Nele,MUA.nod); Fx=zeros(MUA.Nele,MUA.nod);  Fy=zeros(MUA.Nele,MUA.nod); Th=zeros(MUA.Nele,MUA.nod);  Fh=zeros(MUA.Nele,MUA.nod);
+
+    Tx0=Tx ;Fx0=Fx; Ty0=Ty ; Fy0=Fy; Th0=Th ;Fh0=Fh;
+    Kxu0=Kxu ; Kxv0=Kxv ; Kyu0=Kyu ; Kyv0=Kyv ; Kxh0=Kxh ; Kyh0=Kyh ; Khu0=Khu ; Khv0=Khv ; Khh0=Khh;
+
+    if nargout> 4
+        tauxInt=zeros(MUA.Nele,MUA.nip) ;
+        tauyInt=zeros(MUA.Nele,MUA.nip) ;
+        etaInt=zeros(MUA.Nele,MUA.nip) ;
+        HeInt=zeros(MUA.Nele,MUA.nip) ;
+    else
+        tauxInt=[];
+        tauyInt=[];
+        etaInt=[];
+        HeInt=[];
+    end
+
+
+    % adding contribution from each form function for every element. The number of form functions equals the number of nodes, so
+    % the outputs have the dimension ele x nodes
+    kHeIP=IntegrationPointkH(CtrlVar,MUA,F0) ;   % (2 Nov 2026) kH=1/l at the integration points (scalar, or Nele x nip from F0.lGL)
+    for Iint=1:MUA.nip
+
+        [Tx1,Fx1,Ty1,Fy1,Th1,Fh1,Kxu1,Kxv1,Kyu1,Kyv1,Kxh1,Kyh1,Khu1,Khv1,Khh1,tauxI,tauyI,etaI,HeI]=...
+            uvhAssemblyIntPointImplicitSUPG_v2(Iint,ndim,MUA,...
+            bnod,hnod,unod,vnod,AGlennod,nnod,Cnod,mnod,qnod,muknod,V0nod,h0nod,u0nod,v0nod,as0nod,ab0nod,as1nod,ab1nod,dadhnod,Bnod,Snod,rhonod,...
+            LSFMasknod,hBCsMasknod,...
+            uonod,vonod,Conod,monod,uanod,vanod,Canod,manod,...
+            CtrlVar,rhow,g,Ronly,ca,sa,dt,kHeIP(:,min(Iint,end)),...
+            Tx0,Fx0,Ty0,Fy0,Th0,Fh0,Kxu0,Kxv0,Kyu0,Kyv0,Kxh0,Kyh0,Khu0,Khv0,Khh0);
+
+        Tx=Tx+Tx1;  Fx=Fx+Fx1;
+        Ty=Ty+Ty1;  Fy=Fy+Fy1;
+        Th=Th+Th1;  Fh=Fh+Fh1;
+
+        Kxu=Kxu+Kxu1;        Kxv=Kxv+Kxv1;
+        Kyu=Kyu+Kyu1;        Kyv=Kyv+Kyv1;
+        Kxh=Kxh+Kxh1;        Kyh=Kyh+Kyh1;
+        Khu=Khu+Khu1;        Khv=Khv+Khv1;        Khh=Khh+Khh1;
+
+        if nargout> 4
+            tauxInt(:,Iint)=tauxI;
+            tauyInt(:,Iint)=tauyI;
+            etaInt(:,Iint)=etaI;
+            HeInt(:,Iint)=HeI;
+        end
+
+    end
+
+
+    if ~isfield(CtrlVar,"OnlyCalcBasalDragAndEffectiveViscosity")
+        CtrlVar.OnlyCalcBasalDragAndEffectiveViscosity=false;
+    end
+
+
+    if CtrlVar.OnlyCalcBasalDragAndEffectiveViscosity
+
+        R=[] ; KdFuvhduvh=[] ;
+        return
+
+    end
+
+
+
+
+    %% assemble right-hand side (fewer sparse calls, 30 Jan 2023)
+
+    iR=zeros(MUA.nod*MUA.Nele*3,1,"uint32");
+
+    Tval=zeros(MUA.nod*MUA.Nele*3,1);
+    Fval=zeros(MUA.nod*MUA.Nele*3,1);
+    istak=0;
+
+    for Inod=1:MUA.nod
+
+
+        iR(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod);
+
+
+        Tval(istak+1:istak+MUA.Nele)=Tx(:,Inod);
+        Fval(istak+1:istak+MUA.Nele)=Fx(:,Inod);
+
+        istak=istak+MUA.Nele;
+        iR(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+neqx;
+        Tval(istak+1:istak+MUA.Nele)=Ty(:,Inod);
+        Fval(istak+1:istak+MUA.Nele)=Fy(:,Inod);
+
+        istak=istak+MUA.Nele;
+        iR(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+2*neqx;
+        Tval(istak+1:istak+MUA.Nele)=Th(:,Inod);
+        Fval(istak+1:istak+MUA.Nele)=Fh(:,Inod);
+
+        istak=istak+MUA.Nele;
+
+
+    end
+
+
+    Tint=accumarray(iR,Tval,[neq 1]);   % full: was sparse with density ~0.92
+    Fext=accumarray(iR,Fval,[neq 1]);   % full: was sparse with density ~0.92
+
+
+
+
+    %%
+
+    R=Tint-Fext;
+    if any(isnan(R)) ||  any(isnan(Tint)) || any(isnan(Fext))
+
+        fprintf("nan in R or Tint or Fext")
+
+    end
+    % R=Tint-Fext;
+    % Tint=[Tx ; Ty ; Th] ;
+    % Rint=[Fx ; Fy ; Fh] ;
+
+    if ~Ronly
+
+
+
+
+        if isfield(MUA,"uvhAssemblyPattern") && ~isempty(MUA.uvhAssemblyPattern)
+            % cached sparsity pattern.  Block order must match
+            % MUA.uvhAssemblyPattern.blocks, i.e. row-major (u,v,h)x(u,v,h).
+            P=MUA.uvhAssemblyPattern;
+            Xval=[Kxu(:);Kxv(:);Kxh(:);Kyu(:);Kyv(:);Kyh(:);Khu(:);Khv(:);Khh(:)];
+
+            KdFuvhduvh=sparse(P.i0,P.j0,accumarray(P.map,Xval,[P.nk 1]),neq,neq);
+        else
+            %Iind=zeros(9*MUA.nod*MUA.nod*MUA.Nele,1); Jind=zeros(9*MUA.nod*MUA.nod*MUA.Nele,1);
+            Iind=zeros(9*MUA.nod*MUA.nod*MUA.Nele,1,"uint32"); Jind=zeros(9*MUA.nod*MUA.nod*MUA.Nele,1,"uint32");
+
+            Xval=zeros(9*MUA.nod*MUA.nod*MUA.Nele,1);
+            istak=0;
+            for Inod=1:MUA.nod
+                for Jnod=1:MUA.nod
+
+                    Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod); Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod); Xval(istak+1:istak+MUA.Nele)=Kxu(:,Jnod,Inod);
+                    istak=istak+MUA.Nele;
+
+                    Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod); Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+neqx; Xval(istak+1:istak+MUA.Nele)=Kxv(:,Jnod,Inod);
+                    istak=istak+MUA.Nele;
+
+                    Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod); Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+2*neqx; Xval(istak+1:istak+MUA.Nele)=Kxh(:,Jnod,Inod);
+                    istak=istak+MUA.Nele;
+
+                    Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod); Xval(istak+1:istak+MUA.Nele)=Kyu(:,Jnod,Inod);
+                    istak=istak+MUA.Nele;
+
+                    Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+neqx; Xval(istak+1:istak+MUA.Nele)=Kyv(:,Jnod,Inod);
+                    istak=istak+MUA.Nele;
+
+                    Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+2*neqx; Xval(istak+1:istak+MUA.Nele)=Kyh(:,Jnod,Inod);
+                    istak=istak+MUA.Nele;
+
+                    Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+2*neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod); Xval(istak+1:istak+MUA.Nele)=Khu(:,Jnod,Inod);
+                    istak=istak+MUA.Nele;
+
+                    Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+2*neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+neqx; Xval(istak+1:istak+MUA.Nele)=Khv(:,Jnod,Inod);
+                    istak=istak+MUA.Nele;
+
+                    Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+2*neqx; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod)+2*neqx; Xval(istak+1:istak+MUA.Nele)=Khh(:,Jnod,Inod);
+                    istak=istak+MUA.Nele;
+                end
+
             end
 
+
+            KdFuvhduvh=sparse(Iind,Jind,Xval,neq,neq);
         end
 
 
-        KdFuvhduvh=sparse(Iind,Jind,Xval,neq,neq);
+
     end
-
-
-
-end
 
 
 end   % UseCompiledKernel

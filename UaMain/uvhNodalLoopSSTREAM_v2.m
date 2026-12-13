@@ -9,7 +9,7 @@ function [Tx,Fx,Ty,Fy,Th,Fh,Kxu,Kxv,Kyu,Kyv,Kxh,Kyh,Khu,Khv,Khh]=...
     h0barr,h1barr,...
     taux,tauy,dtauxdu,dtauxdv,dtauydu,dtauydv,dtauxdh,dtauydh,...
     Heint,deltaint,rhoint,rhow,uint,vint,u0int,v0int,dint,...
-    hint,h0int,a1int,a0int,dadhint,lambda_h,bpn,dadhnod)
+    hint,h0int,a1int,a0int,dadhint,lambda_h,bpn,dadhnod,dadu1int,dadv1int)
 
 %%
 %
@@ -95,6 +95,13 @@ if ~Ronly
 
     QuW=((rhoint.*dhdx+drhodx.*hint).*funR + rhoint.*hint.*Dx)*theta.*detJw*dt;
     QvW=((rhoint.*dhdy+drhody.*hint).*funR + rhoint.*hint.*Dy)*theta.*detJw*dt;
+
+    % (7 Dec 2026) derivative of the mass balance at the integration point with respect to the integration-point velocities (basal melt
+    % due to frictional heating, see uvhAssemblyIntPointImplicitSUPG_v2.m): d a_int/d u_j = dadu1int N_j, as dadhint for h
+    if nargin>=74 && ~isempty(dadu1int)
+        QuW=QuW - (dt*theta*rhoint.*dadu1int.*detJw).*funR ;
+        QvW=QvW - (dt*theta*rhoint.*dadv1int.*detJw).*funR ;
+    end
 
     % dadhint (Nele x 1) is the derivative at the integration point of terms that are functions of the integration-point thickness (penalty etc).
     % dadhnod (Nele x nod) are the nodal derivatives of the user-supplied mass balance; column j multiplies N_j, as d a_int/d h_j = N_j da_j/dh_j.

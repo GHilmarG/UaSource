@@ -62,7 +62,6 @@ if ~isfield(CtrlVar,"CminWidth") || ~isfield(CtrlVar,"AGlenminWidth")
 end
 
 ndim=2; 
-nNodes=MUA.Nnodes ;
 
 hnod=reshape(F.h(MUA.connectivity,1),MUA.Nele,MUA.nod);   % Nele x nod
 ubnod=reshape(F.ub(MUA.connectivity,1),MUA.Nele,MUA.nod);
@@ -76,6 +75,15 @@ dFydA=zeros(MUA.Nele,MUA.nod,MUA.nod);
 
 if isempty(MUA.Deriv)
     [MUA.Deriv,MUA.DetJ]=CalcMuaMeshDerivatives(CtrlVar,MUA);
+end
+
+% (5 Dec 2026) compiled kernel, if CtrlVar.InverseMatrixAssembly.CompiledKernel=true (see UaCompiled/InverseKernelCompiled.m)
+if exist("InverseKernelCompiled","file")==2
+    [ok,X]=InverseKernelCompiled("dFuvdA",CtrlVar,MUA,{F.h,F.ub,F.vb,F.AGlen,F.n}) ;
+    if ok
+        K=[AssembleNodalBlock(MUA,X{1},"RowCol") ; AssembleNodalBlock(MUA,X{2},"RowCol")] ;
+        return
+    end
 end
 
 CtrlVar.EffectiveViscosity.CalculateDerivatives=false;  
@@ -120,27 +128,8 @@ for Iint=1:MUA.nip
     end
 end
 
-Iind=zeros(MUA.nod*MUA.nod*MUA.Nele*2,1,'uint32'); 
-Jind=zeros(MUA.nod*MUA.nod*MUA.Nele*2,1,'uint32');
-Xval=zeros(MUA.nod*MUA.nod*MUA.Nele*2,1);
-
-istak=0;
-
-for Inod=1:MUA.nod
-    %istak=0;
-
-    for Jnod=1:MUA.nod
-
-        Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod); Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod); Xval(istak+1:istak+MUA.Nele)=dFxdA(:,Inod,Jnod);
-        istak=istak+MUA.Nele;
-
-        Iind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Inod)+nNodes; Jind(istak+1:istak+MUA.Nele)=MUA.connectivity(:,Jnod); Xval(istak+1:istak+MUA.Nele)=dFydA(:,Inod,Jnod);
-        istak=istak+MUA.Nele;
-
-    end
-end
-
-K=sparse(Iind,Jind,Xval,2*nNodes,nNodes);
+% (5 Dec 2026) assembled with the nodal assembly pattern (AssembleNodalBlock.m) instead of sparse(I,J,V)
+K=[AssembleNodalBlock(MUA,dFxdA,"RowCol") ; AssembleNodalBlock(MUA,dFydA,"RowCol")] ;
 
 end
 

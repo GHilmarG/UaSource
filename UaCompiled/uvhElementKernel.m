@@ -51,6 +51,7 @@ Melange=CtrlVar.IncludeMelangeModelPhysics;
 UseLSF=CtrlVar.LevelSetMethod && CtrlVar.LevelSetMethodAutomaticallyApplyMassBalanceFeedback;
 UsePenalty=isfield(CtrlVar,'ThicknessPenalty') && CtrlVar.ThicknessPenalty && ~(isfield(CtrlVar,'ThicknessPenaltyNodal') && CtrlVar.ThicknessPenaltyNodal);
 UseBarrier=isfield(CtrlVar,'ThicknessBarrier') && isfield(CtrlVar,'ThicknessBarrierMassBalanceFeedbackCoeffLog') && CtrlVar.ThicknessBarrier;
+UseFM=CtrlVar.BasalFrictionalMelt.isOn>0;   % (7 Dec 2026) basal melt due to frictional heating, see BasalFrictionalMeltRate.m
 DragDerivatives=2*double(~Ronly);   % BasalDrag: derivatives with respect to u, v and h, unless Ronly
 hBarrier=0; pBarrier=0;   % defined on all paths (code generation)
 if UseBarrier
@@ -202,6 +203,26 @@ parfor e=1:Nele
             continue
         end
 
+        % (7 Dec 2026) basal melt due to frictional heating, as in uvhAssemblyIntPointImplicitSUPG_v2.m: a = a_s + a_b - a_w, at the new
+        % time level with its derivatives with respect to u, v and h (dadu1, dadv1 enter QuW and QvW below), at the old time level from h0, u0, v0
+        dadu1=0; dadv1=0;
+        if UseFM
+            if Ronly
+                aw1=BasalFrictionalMeltRate(CtrlVar,taux,tauy,0,0,0,0,0,0,uint,vint,rhoint);
+            else
+                [aw1,dawdu,dawdv,dawdh]=BasalFrictionalMeltRate(CtrlVar,taux,tauy,dtauxdu(1),dtauxdv(1),dtauydu(1),dtauydv(1),dtauxdh(1),dtauydh(1),uint,vint,rhoint);
+                dadu1=-dawdu;
+                dadv1=-dawdv;
+                dadhint=dadhint-dawdh;
+            end
+            a1int=a1int-aw1;
+            Heint0=HeavisideApprox(kHe,h0int-hfint,Hh0);
+            deltaint0=DiracDelta(kHe,h0int-hfint,Hh0);
+            [taux0,tauy0]=BasalDrag(CtrlVar,0,Heint0,deltaint0,h0int,Hint,rhoint,rhow,g,u0int,v0int,Cint,mint,qint,mukint,V0int,uoint,voint,Coint,moint,uaint,vaint,Caint,maint);
+            aw0=BasalFrictionalMeltRate(CtrlVar,taux0(1),tauy0(1),0,0,0,0,0,0,u0int,v0int,rhoint);
+            a0int=a0int-aw0;
+        end
+
         speed0=sqrt(u0int*u0int+v0int*v0int+SpeedZero^2);
         tau=SUPGtau(CtrlVar,speed0,le,dt,tauOption,tauMultiplier);
         tau0=beta0*tau;
@@ -241,6 +262,8 @@ parfor e=1:Nele
 
             QuW=((rhoint*dhdx+drhodx*hint)*funR+rhoint*hint*Dx)*theta*detJw*dt;        % 1 x nod (j)
             QvW=((rhoint*dhdy+drhody*hint)*funR+rhoint*hint*Dy)*theta*detJw*dt;
+            QuW=QuW-(dt*theta*rhoint*dadu1*detJw)*funR;   % (7 Dec 2026) frictional melt: d a_int/d u_j = dadu1 N_j
+            QvW=QvW-(dt*theta*rhoint*dadv1*detJw)*funR;
             QhW=((rhoint-dt*theta*rhoint*dadhint-dt*theta*rhoint*dadhv(idx).'+dt*theta*rhoint*h1barr/lambda_h ...
                 +dt*theta*(rhoint*exx+drhodx*uint+rhoint*eyy+drhody*vint)).*funR ...
                 +dt*theta*rhoint*uint*Dx+dt*theta*rhoint*vint*Dy)*detJw;

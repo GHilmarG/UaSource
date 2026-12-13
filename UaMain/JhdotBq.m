@@ -77,6 +77,14 @@ dhdtWnod=reshape(dhdtW(MUA.connectivity,1),Nele,nod) ;
 
 Ju=zeros(Nele,nod,nod) ;      % stored as [Nele , j (thickness node) , i (velocity node)]
 Jv=zeros(Nele,nod,nod) ;
+% (7 Dec 2026) basal frictional melt: d hdot/d u_i = -(Gx_i+dawdu N_i), d hdot/d h_j = -(S_j+dawdh N_j), and the part through the water depth,
+% d hdot/d B_j = +dawdH N_j at fixed h, which is not scaled by dh/dB (JHu, JHv). The residual-weighted second derivatives of a_w are not included.
+UseAw=isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn ;
+JHu=zeros(Nele,nod,nod) ;
+JHv=zeros(Nele,nod,nod) ;
+if UseAw
+    AW=BasalFrictionalMeltIntPoints(CtrlVar,MUA,F) ;   % (7 Dec 2026) cached, all integration points
+end
 
 for Iint=1:MUA.nip
 
@@ -105,12 +113,24 @@ for Iint=1:MUA.nip
     Gx=kx.*funR+hint.*Dx ;  Gy=ky.*funR+hint.*Dy ;                 % Nele x nod, index i
     Px=Dx+(drhodx./rhoint).*funR ;  Py=Dy+(drhody./rhoint).*funR ;  % Nele x nod, index j
     S=Px.*uint+funR.*dudx+Py.*vint+funR.*dvdy ;                     % Nele x nod, index j
+    dawdH=zeros(Nele,1) ;
+    if UseAw
+        aw=AW.aw(:,Iint) ; dawdu=AW.dawdu(:,Iint) ; dawdv=AW.dawdv(:,Iint) ; dawdh=AW.dawdh(:,Iint) ; dawdH=AW.dawdH(:,Iint) ;
+        if ~GaussNewton
+            res=res-aw ;   % the residual includes -a_w
+        end
+        Gx=Gx+dawdu.*funR ;
+        Gy=Gy+dawdv.*funR ;
+        S=S+dawdh.*funR ;
+    end
 
     for Inod=1:nod
         Tx=Px.*fun(Inod)+funR.*Dx(:,Inod) ;    % Nele x nod (index j)
         Ty=Py.*fun(Inod)+funR.*Dy(:,Inod) ;
         Ju(:,:,Inod)=Ju(:,:,Inod)+W.*(Gx(:,Inod).*S-res.*Tx) ;
         Jv(:,:,Inod)=Jv(:,:,Inod)+W.*(Gy(:,Inod).*S-res.*Ty) ;
+        JHu(:,:,Inod)=JHu(:,:,Inod)-W.*Gx(:,Inod).*(dawdH.*funR) ;
+        JHv(:,:,Inod)=JHv(:,:,Inod)-W.*Gy(:,Inod).*(dawdH.*funR) ;
     end
 
 end
@@ -132,5 +152,8 @@ Jhv=sparse(Iind,Jind,Xv,Nnodes,Nnodes) ;
 Dh=spdiags(dhdB(:),0,Nnodes,Nnodes) ;
 
 KJBq=[Dh*Jhu , Dh*Jhv] ;
+if UseAw
+    KJBq=KJBq+[AssembleNodalBlock(MUA,permute(JHu,[1 2 3]),"RowCol") , AssembleNodalBlock(MUA,permute(JHv,[1 2 3]),"RowCol")] ;   % rows B (index j), columns u, v (index i)
+end
 
 end

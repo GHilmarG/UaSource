@@ -2,7 +2,501 @@
 
 %%
 % 
+% * LevelSetEquation.m (12 December 2026): with CtrlVar.CalvingLaw.Evaluation="-int-", an empty calving rate at the nodes (c=[]
+% returned by DefineCalving.m) no longer stops the evolution of the level set. With "-int-" the calving rate is evaluated at the
+% integration points (DefineCalvingAtIntegrationPoints.m) and the nodal values are not used, as the default DefineCalving.m states;
+% but an empty c stopped the evolution, so that a front defined this way silently did not move (only the message "Level set is not
+% evolved because calving rate (c) contains nan" was printed). A calving rate containing NaN still stops the evolution (the way of
+% prescribing the level set), as does an empty c with calving rates at the nodes ("-nodes-"), and the message now says which
+% applies. Found by UaTestSuite\Verification\TestLevelSetRotation.m (testCalvingRate).
+%
+% * CtrlVarValidityCheck.m (12 December 2026): the errors for an invalid CtrlVar.Inverse.InvertFor and Regularize.Field now have
+% identifiers (CtrlVarValidityCheck:InvertForInvalid, CtrlVarValidityCheck:RegularizeFieldInvalid) and a message with the value;
+% previously error was called with the intended identifier as its only argument, which MATLAB takes as the message. "-AGlen-" in
+% InvertFor is checked before the validation, so that the helpful message (AGlen inversion no longer supported, use logAGlen) is
+% given rather than "not a valid value". Found by UaTestSuite\Unit\TestCtrlVarValidityCheck.m.
+%
+% * TestInverseHessianEndToEnd.m (12 December 2026): CtrlVar.GroundingFloatingMaskContains="GF nodes only" (was "GF nodes", not one
+% of the allowed values in CtrlVar.MustBe; the same behaviour, as only the other allowed value is tested for).
+%
+% * rLineminUa.m and rLineminUa2.m removed (12 December 2026), with the option CtrlVar.NewtonLineSearch.Method="rLineminUa2" in
+% SSTREAM2dNR2.m (uv) and SSTREAM_TransientImplicit.m (uvh). They were the previous line searches of the Newton solvers, replaced
+% on 15 October 2026 by rLineminUa3.m (the default, same logic, fewer residual evaluations) and NewtonLineSearch.m, and kept for
+% comparison only. Runs with the default line search are not affected.
+%   Also removed: NewtonLineSearch.m (the option CtrlVar.NewtonLineSearch.Method="NewtonLineSearch", with its parameters
+%   CtrlVar.NewtonLineSearch.ArmijoParameter etc. in Ua2D_DefaultParameters.m, and the local function uvLineSearchMerit in
+%   SSTREAM2dNR2.m); CtrlVar.NewtonLineSearch.Method is kept, with the single value "rLineminUa3". And AdaptMesh.m (replaced by
+%   AdaptMesh2025.m, not called anywhere; "clear AdaptMesh" removed from ClearPersistentUaVariables.m).
+%
+% * UaOptimisationHessianVectorBased.m (12 December 2026): two corrections of the exit reason.
+%   (a) At an exact minimum, J cannot decrease further: the steps are rejected (actual and predicted decrease at round-off), the
+%       trust region collapses, and the ConvergenceIterations accepted iterations below the tolerances can never be completed. This
+%       was reported as "trust region collapsed" although the gradient norm was eg 1e-14. Now reported as "converged: gradient norm
+%       (no further decrease of J possible)" if the gradient norm is below GradientTolerance (or "converged: Newton decrement ..."
+%       if the last accepted interior step was below DecrementTolerance), and as a collapse otherwise.
+%   (b) GradientReductionFactor is used only if finite: with the default inf, a gradient norm of exactly zero satisfied
+%       gM<=gM0/inf and gave the exit "gradient reduction factor".
+%   The estimate itself is not affected. Tested by UaTestSuite\Unit\TestOptimisation.m.
+%
+% * Ua2D_DefaultParameters.m (12 December 2026): recommendation added to the description of CtrlVar.Inverse.DataMisfit.dhdt.Method:
+% for gridded dh/dt products, "-blocks-" with blocks of the data resolution is considerably more accurate than "-nodal-integral-"
+% (which remains the default), with the reason.
+%
+% * GetGeometryAndDensities.m (12 December 2026): if neither DefineGeometryAndDensities.m (in the run folder) nor DefineGeometry.m
+% (older interface) is found, the error now says so ("Required input file DefineGeometryAndDensities.m not found in the working
+% directory", identifier Ua2D:InputFileNotFound, as for the other input files), instead of the misleading MATLAB message "Not a
+% valid MATLAB file" from nargin. It also notes that the file must be in the run folder: a DefineGeometryAndDensities.m elsewhere
+% on the path is not used.
+%
+% * lsqUaExample.m removed (12 December 2026): an old test of lsqUa.m, not called anywhere, which used the plot function
+% optimplotfirstorderoptUa.m (no longer in the repository). The "Example: lsqUaExample" lines in the help of lsqUa.m and
+% lsqLevenbergMarquardtUa.m removed. (optimplotresnormUa.m, which only lsqUaExample.m used, is kept: it is a plot function users can
+% pass to lsqnonlin.)
+%
+% * Loading objects saved by older versions of Ua (12 December 2026): new function UaUpgradeLoadedObject.m, called from the
+% loadobj methods of the classes saved in restart files. Properties removed since an object was saved are dropped (MATLAB passes
+% such objects to loadobj as structures; without a loadobj they loaded as structures), and fields added since to structure-valued
+% properties are added, recursively, with their default values (the saved structure replaces the default as a whole, so new fields
+% were missing, eg in PriorProbabilityDistribution.Regularize). New properties and new fields therefore need no code in the classes;
+% only changes of meaning need explicit conversions in loadobj.
+%   - loadobj added to BoundaryConditions.m, UaLagrangeVariables.m, Measurements.m, PriorProbabilityDistribution.m and
+%     InversionValues.m; UaFields.m loadobj now uses UaUpgradeLoadedObject.m. (UaRunInfo.m, with modifyIncomingSerializationContent,
+%     is unchanged.)
+%   - WriteForwardRunRestartFile.m, WriteAdjointRestartFile.m: MUA.dM (the mass-matrix decomposition) and MUA.workersKey are no
+%     longer saved (MUA.workers was already removed). Decomposition objects cannot be saved: loading them gave the warning
+%     MATLAB:decomposition:LoadNotSupported and the decomposition of an empty matrix. UpdateMUA.m calculates it again on restart.
+%   Tested by UaTestSuite\Compatibility\TestLoadOlderObjects.m (synthetic older objects) and TestRestartArchive.m (restart files
+%   written in 2022, 2023 and 2024, read and used with the current code).
+%
+% * Repository clean-up (12 December 2026), from the static checks of UaTestSuite (Static\TestRepositoryHygiene.m,
+% TestCodeAnalysis.m):
+%   - MassContinuityEquation.m removed: obsolete (it raised "no longer used"), its first line did not parse ("edit function ..."),
+%     and its only caller, SSS2dPrognostic.m, is itself not called anywhere. SSS2dPrognostic.m removed as well.
+%   - UaMain/inpoly2_mat.m removed. It was an older copy (27/10/2018) of the function in mesh2d (Mesh2d/poly-test/inpoly2_mat.m,
+%     19/12/2020, with corrected tolerances for points on or very near polygon edges) and, being earlier on the path, was used
+%     instead of it by both UaInpoly2.m and mesh2d's inpoly2.m. Both now use the corrected version; results can differ slightly
+%     for points lying almost exactly on a polygon boundary.
+%   - ll2psn.m: the check for points in the southern hemisphere was any(lat(:))<0, which is always false; now any(lat(:)<0).
+%   - Function names corrected to the file names in BruteForceHessianInversion.m (was UaOptimisationHessianEstimate),
+%     lsqCauchyPointUa.m (was lsqStepUa, the name of another file) and optimplotresnormUa.m (was optimplotresnorm). MATLAB uses
+%     the file names, so calls are not affected.
+%   - Removed files that should not be in the repository: PFF/sPFF.asv (editor autosave), MexFiles/#test.txt# (editor lock file),
+%     and macOS metadata in othercolor (__MACOSX folder, .DS_Store).
+%
+% * Source term of the momentum equations, F.uvSource (11 December 2026): new optional field of UaFields, nodal values [fx fy]
+% (MUA.Nnodes x 2, kPa), empty by default. If given, b=[M*fx ; M*fy] (M the mass matrix, uvSourceForces.m, new) is added to the
+% external forces of the uv system (uvMatrixAssembly.m) and of the uv rows of the uvh system (uvhAssembly.m, with F1.uvSource), and
+% subtracted from the residuals. Being added in these two functions it applies to the vectorised, compiled-kernel and spmd
+% assemblies, without changes to the compiled kernels. The source does not depend on the velocities or the thickness, so the
+% Jacobians are unchanged. Intended for manufactured-solution tests (UaTestSuite\Verification\TestMomentumManufacturedSolution.m).
+% Without a source nothing changes.
+%
+% * DefineFinalReturnedValueOfUserVar.m (11 December 2026): the function name in this default user file is corrected (it was
+% DefineFinalReturnedValueOfUserVa, without the final r). MATLAB uses the file name, so this had no effect on runs, but the code
+% analyser flags the mismatch.
+%
+% * MassContinuityEquationNewtonRaphson.m (11 December 2026): bug fix, the thickness at the start of the time step (F0.h) is no
+% longer overwritten at nodes with fixed thickness (BCs.hFixedNode) by the fixed value for the end of the step. With fixed values
+% that change in time, this made the time derivative zero at those nodes, and through the consistent mass matrix the thickness at
+% the neighbouring nodes was wrong by up to the whole change over the step (eg 19-35 m for a change of 25-30 m in one step in a
+% manufactured-solution test). Fixed values that are constant in time (F0.h already equal to the fixed value) are not affected.
+% Affects the -uv-h- time stepping and other uses of the implicit h solve with fixed thickness. Found with
+% UaTestSuite\Verification\TestMassConservation.m.
+%
+% * UaPlots.m (10 December 2026): colour maps are set for the current axes only (colormap(gca,...)), no longer for the whole figure;
+% previously each call reset the colour maps of all axes in the figure, eg of the other tiles of a tiled layout.
+%
+% * UaOptimisationHessianVectorBased.m (10 December 2026): the iteration print-out has a new column "pred" after R, the decrease
+% of J predicted by the quadratic model for the step (the quantity of the Newton-decrement exit criterion), followed by (k/m) if the
+% step counts for that criterion (accepted interior step with pred <= DecrementTolerance; k consecutive such steps of the m required).
+%
 % *Change Log* _October 2026_
+%
+% * Hessian-vector-based inversion: full Hessian by default, and new exit criteria (8 December 2026).
+%   - Ua2D_DefaultParameters.m: CtrlVar.Inverse.HVP.Type default "-GN-" -> "-full-". In Hofsjokull tests (500 m, log10 A, B, log10 C,
+%     -UaOptimisation-HessianVectorBased-) the Gauss-Newton iteration converges only linearly near the minimum (gradient norms of 1-5
+%     for hours, J decreasing by 1e-4 per iteration), whereas the full Hessian reduced the gradient norm to 1e-6-1e-2 in 10-34
+%     iterations when continuing Gauss-Newton results, and converged from the prior in 135 iterations (5 min) against more than
+%     1,400 Gauss-Newton iterations. The full Hessian is in general indefinite; the trust-region step (Steihaug-Toint CG) handles
+%     this. Also affects -MatlabOptimisation-HessianBased- with HessianCalculation="-HVP-" (HessianMultiplyHVP.m). Posterior
+%     covariances and evidence calculations should use the Gauss-Newton Hessian. "-GN-" restores the previous behaviour.
+%   - UaOptimisationHessianVectorBased.m, exit criteria: (a) new convergence criteria: the gradient norm ||g||_G <=
+%     CtrlVar.Inverse.HessianVectorBased.GradientTolerance (default 0.1), or the decrease of J predicted for interior steps (about
+%     half the squared Newton decrement) <= DecrementTolerance (default 1e-3, units of J), each for the last ConvergenceIterations
+%     (default 3) accepted iterations (steps limited by the trust region do not count for the decrement criterion, and reset its
+%     count; rejected steps are ignored); (b) GradientReductionFactor default 1e6 -> inf (not used): the reduction relative to the
+%     start of the call depends on the starting point, and stopped a full-Hessian run in the middle of convergence; (c) the relative-J
+%     criterion (CostFunctionRelativeTolerance, 1e-6), the trust-region collapse, the iteration and the wall-clock limits are kept;
+%     (d) the reason for the exit is printed and stored in RunInfo.Inverse.HessianVectorBasedExit (Reason, Iteration, GradNorm,
+%     PredictedDecrease, Delta). Backward compatible: all previous settings are still accepted; GradientReductionFactor=1e6,
+%     GradientTolerance=0, DecrementTolerance=0 and HVP.Type="-GN-" restore the behaviour before this change.
+%   - Tested (Hofsjokull 500 m, log10 A, B, log10 C, from the prior, J0=1.1e6): full Hessian with the new defaults: converged through
+%     the gradient criterion after 132 iterations (265 s), ||g||_G=7e-4, J=15477.235 (as with the previous criteria and
+%     GradientReductionFactor=1e10); Gauss-Newton with the new defaults: stopped through the relative-J criterion after 830
+%     iterations (654 s) at ||g||_G=6.7, J=15480.195 (the convergence criteria do not fire in the Gauss-Newton tail); Gauss-Newton
+%     with GradientReductionFactor=1e10, GradientTolerance=0, DecrementTolerance=0: identical, iteration by iteration, to the same
+%     run with the code before this change.
+%
+% * Basal frictional melt in the h solver of the semi-implicit -uv-h- time integration (7 December 2026).
+%   - MassContinuityEquationAssembly.m: a_w at the integration points (BasalFrictionalMeltIntPoints.m), at the new time level from F1 (with
+%     the velocities fixed in the h solve) with its derivative with respect to h in the Jacobian, at the old time level from F0; vectorised
+%     and compiled (hElementKernel.m, hKernelFull.m, hKernelRonly.m, hMatrixAssemblyCompiled.m: three new inputs aw0i, aw1i, daw1dhi,
+%     Nele x nip or empty; BuildUaCompiled.m: their types; the h kernels rebuilt). BasalFrictionalMeltIntPoints.m keeps the last two states
+%     (F1 and F0 alternate in the h solve). CtrlVarValidityCheck.m: -uv-h- is no longer stopped. Ua2D_DefaultParameters.m: documentation.
+%   - Tests (TestUaCompiled.m, 158 tests): testHBasalFrictionalMeltCompiled (compiled against vectorised h assembly, all sliding laws),
+%     testHJacobianBasalFrictionalMelt (Taylor test of the h Jacobian, vectorised and compiled: second order, first order without the
+%     derivative of a_w). MISMIP+ (UaTests/MismipPlus), five steps with -uv-h- and -uvh-: both run, the same a_w.
+%
+% * Compiled kernels for the basal frictional melt in the inverse problem (7 December 2026).
+%   - New UaCompiled/FrictionalMeltKernel.m: a_w and its derivatives with respect to u, v, h, C and H at all integration points (as
+%     BasalFrictionalMeltIntPoint.m), used by BasalFrictionalMeltIntPoints.m if CtrlVar.InverseMatrixAssembly.CompiledKernel=true (not with
+%     melange). New UaCompiled/JhdotCKernel.m: the element blocks of JhdotC.m (C-u, C-v, C-C, and the parts of the C-B block), called
+%     through InverseKernelCompiled.m. Registered in BuildUaCompiled.m (names and argument types), CompiledAssemblyCheck.m and
+%     UaCompiledBuildInfo.m; four new MEX files (FrictionalMeltKernel_mex, _n3i6_mex, JhdotCKernel_mex, _n3i6_mex).
+%   - 5 km PIG-TWG mesh: a_w evaluation 0.12 s compiled against 0.70 s vectorised, JhdotC 0.23 s against 0.54 s.
+%   - TestUaCompiled.m: testFrictionalMeltKernel (compiled against vectorised, three sliding laws) and testJhdotCKernel (including the C-B
+%     block), three element types each; 149 tests.
+%
+% * Compiled Jqq kernel with the basal frictional melt (7 December 2026): JqqKernel.m has two new inputs, dawdu and dawdv, the derivatives
+% of a_w with respect to the integration-point velocities (Nele x nip, from BasalFrictionalMeltIntPoints.m; empty if the frictional melt is
+% off), added to the linearised dh/dt operator as in the vectorised Jqq.m. BuildUaCompiled.m: the corresponding argument types; Jqq.m passes
+% them; CompiledAssemblyCheck.m no longer declines the compiled Jqq kernel with the frictional melt. The Jqq kernels rebuilt.
+% TestUaCompiled.m: testJqqKernelWithFrictionalMelt (compiled against vectorised, three element types, and sensitivity to a_w) replaces
+% testJqqKernelDeclinedWithFrictionalMelt; 143 tests. All compiled inverse kernels are now used with the frictional melt.
+%
+% * Direct-adjoint Hessian and Hessian-vector products with the same blocks; mass balance before the inversion (7 December 2026).
+%   - New Jpq.m: the data part of K_pq (B rows from JhdotBq.m, C rows from JhdotC.m with the basal frictional melt), used by
+%     AssembleHessianBlocks.m, Hess_qp.m and CalcDirectAdjointHessian.m (Gauss-Newton branch), instead of separate JhdotBq.m calls. Jpp.m
+%     now includes the C-C and C-B blocks of the frictional melt (JhdotC.m); their separate addition in AssembleHessianBlocks.m is removed.
+%     JhdotC.m: cached for the last state, C-B block whenever B is inverted for. With this, CalcDirectAdjointHessian.m includes the
+%     frictional melt as the Hessian-vector products do (Gauss-Newton terms; without the residual-weighted second derivatives of a_w).
+%   - TestInverseHessianEndToEnd.m: new check (option CompareHVP, default true): the Hessian-vector products (AssembleHessianBlocks.m,
+%     HessianVectorProduct.m, full Hessian) against the direct-adjoint Hessian, for four random directions; a case passes only if they
+%     agree to 1e-6. Result: agreement to about 1e-15 in all 14 combinations without, and all 6 cases with dh/dt data and with the
+%     frictional melt. Against finite differences, the Hessian with the frictional melt has a relative error of 5.5e-5 (C) and 4.8e-4 (B)
+%     for Fraction=1 (the omitted curvature terms of a_w), against 5e-8 and 1e-6 without.
+%   - InvertForModelParameters.m: with dh/dt data the mass balance is calculated (with UserVar) before the first call of JGH.m if F.as or
+%     F.ab are empty; JGH.m calls GetMassBalance.m without UserVar, which failed for DefineMassBalance.m files that need UserVar.
+%
+% * Basal frictional melt: compiled uvh kernel and cached integration-point values (7 December 2026).
+%   - uvhElementKernel.m: the basal frictional melt, as in the vectorised assembly (a_w at the new time level with its derivatives, at the
+%     old time level from h0, u0, v0; the terms in QuW, QvW and dadhint). MakeKernelParamsFlex.m: the fields BasalFrictionalMelt.isOn,
+%     .LatentHeat, .StressToPa and .Fraction in the kernel parameters (off, with the default values, if missing in CtrlVar). All compiled
+%     kernels rebuilt. CompiledAssemblyCheck.m: the compiled uvh kernel is no longer declined with the frictional melt (Jqq still is).
+%     5 km PIG-TWG mesh: uvh assembly 0.09 s compiled with frictional melt, 0.11 s without, 3.2 s vectorised.
+%   - New BasalFrictionalMeltIntPoints.m: a_w and its derivatives at all integration points, cached for the last state (exact equality of
+%     all inputs). Used by dhdtExplicit.m, EvaluateJhdotAndDerivatives.m, Jqq.m, JhdotC.m, JhdotBq.m and JhdotBB.m, which needed them for
+%     the same state; this reduced the extra cost of the frictional melt in the inverse problem from about 2.7 s to about 1.4 s per
+%     iteration (5 km mesh, about 20 s per iteration). Compiled inverse kernels with the frictional melt (Jqq, JhdotC) not yet done.
+%   - Re-inversion test (5 km PIG-TWG, A and C, velocity and dh/dt data, full Hessian without the curvature terms of a_w): 59 iterations
+%     with a_w (exit on the gradient reduction) against 66 without (exit on stagnation of J); the missing curvature terms do not slow the
+%     convergence. log10 C differs by RMS 0.005 (0.013 on fast grounded ice), J is 1.6 lower with a_w.
+%   - TestUaCompiled.m: testUvhBasalFrictionalMeltCompiled (compiled against vectorised, all sliding laws) and
+%     testJqqKernelDeclinedWithFrictionalMelt replace testBasalFrictionalMeltNotInCompiledKernel; 141 tests.
+%
+% * Basal melt due to frictional heating in the inversion for B with dh/dt data (7 December 2026). a_w depends on B both through h (at
+% fixed s) and through the water depth H=S-B at fixed h (the flotation thickness and the effective pressure).
+%   - BasalFrictionalMeltIntPoint.m: sixth output d aw/d H = -(rhow/rho) d aw/d h for H>0 (the basal drag depends on h and H only through
+%     h-hf there), 0 for H<=0. EvaluateJhdotAndDerivatives.m: sixth output, the derivative of the dh/dt misfit with respect to the nodal
+%     H at fixed h. Misfit.m: dIdB_explicit = dhdB.*dhIhdot - dHIhdot.
+%   - JhdotBq.m, JhdotBB.m: the a_w terms in the Gauss-Newton blocks (through h, scaled by dh/dB, and through H, not scaled), and in the
+%     residual of the residual-weighted term of JhdotBq.m. JhdotC.m: new third output, the C-B block (the dh/dt misfit couples B and C
+%     through a_w), added to K_pp in AssembleHessianBlocks.m. The residual-weighted second derivatives of a_w are not included.
+%   - CtrlVarValidityCheck.m: the inversion for B with dh/dt data and the frictional melt is no longer stopped.
+%   - Tests (TestInverseBasalFrictionalMelt.m): the gradient for B, B and C, A, B and C against finite differences (without the H term the
+%     B gradient fails, error 0.05); the Gauss-Newton blocks for (u,v,B,C) against the bilinear forms of the finite-difference Jacobian of
+%     the residual, with the geometry following B as in the inversion (agreement better than 3e-8).
+%
+% * Basal melt due to frictional heating in the inverse problem (7 December 2026), for the inversion for A and C with dh/dt data
+% (-nodal-integral- dh/dt misfit method): the modelled dh/dt is a - a_w - div(rho v h)/rho, with a_w at the integration points as in the
+% uvh assembly.
+%   - New BasalFrictionalMeltIntPoint.m: a_w and its derivatives with respect to u, v, h and C at an integration point, from F, computed as
+%     in the uvh assembly (smooth floor of C, grounding-line Heaviside with kH from IntegrationPointkH.m, BasalDrag.m, BasalDragdC.m for
+%     d tau/d C). d aw/d C agrees with finite differences to 1e-9 (Weertman, Budd).
+%   - EvaluateJhdotAndDerivatives.m: -a_w in the modelled dh/dt, the additional terms in the derivatives with respect to u, v and h, and
+%     a new fifth output, the explicit derivative with respect to C (a_w depends on C through the basal drag). Error for the -points- and
+%     -blocks- methods while the frictional melt is on. dhdtExplicit.m: -a_w.
+%   - Misfit.m: dIdC_explicit (so far 0) is this explicit derivative, converted to log10(C) as in dIdCq.m.
+%   - Gauss-Newton Hessian: Jqq.m, the a_w term in the linearised dh/dt operator; new JhdotC.m, the blocks of the dh/dt misfit with
+%     respect to C (C-u/v and C-C), added to K_pq and K_pp in AssembleHessianBlocks.m, for both Hessian types (the full Hessian so far
+%     without the residual-weighted second derivatives of a_w). HessianVectorProductSetup.m: JGHouts.dIdp is not passed on to FCC.m
+%     while the frictional melt is on, as it then contains the explicit C part. The compiled Jqq kernel is declined
+%     (CompiledAssemblyCheck.m).
+%   - CtrlVarValidityCheck.m: error for the inversion for B with dh/dt data and the frictional melt (not yet implemented: a_w then also
+%     depends on B directly, through the flotation thickness).
+%   - Tests: new UaMain/Tests/TestInverseBasalFrictionalMelt.m: the gradient against finite differences for A, C and A and C with dh/dt
+%     data (through TestInverseHessianEndToEnd.m, new options BasalFrictionalMelt and BasalFrictionalMeltFraction; without the explicit C
+%     term the C gradient fails), and the Gauss-Newton blocks against the bilinear forms of the finite-difference Jacobian of the
+%     residual (agreement 1e-10). With the frictional melt off, all previous tests are unchanged. The direct-adjoint Hessian
+%     (CalcDirectAdjointHessian.m) does not include a_w.
+%
+% * Zeroth-order effective pressure made smooth at flotation (7 December 2026): SlidingLawBeta.m (EffectivePressureN0), EffectivePressure.m
+% (case N0), MakeKernelParamsFlex.m.
+%   - N = rho g S_k(h-hf) + Nzero with S_k(x) = max(x,0) + log(1+exp(-2k|x|))/(2k), k=1/CtrlVar.GroundingLineTransition.lmin, so that
+%     dN/dh = rho g HeavisideApprox(k,h-hf,0), the smooth step function used elsewhere. Previously N = rho g max(h-hf,0) + Nzero, with
+%     dN/dh jumping from 0 to rho g at flotation: for the sliding laws using N (Budd, Coulomb, Tsai, Cornford, Umbi) the Jacobian of
+%     the uv and uvh systems was discontinuous in h at flotation, and the basal melt due to frictional heating had a kink (Taylor test of
+%     the uvh Jacobian: order 1.73 instead of 2 for the Coulomb law, 1.95 for Tsai; now 2.00). N changes by at most rho g log(2) lmin/2
+%     (about 3 kPa for lmin=1 m), and only within a few lmin of flotation. Weertman and Joughin do not use N and are unchanged.
+%   - MakeKernelParamsFlex.m: GroundingLineTransition.lmin added to the run-time parameters of the compiled kernels (needed by
+%     SlidingLawBeta.m). All compiled kernels rebuilt (the uv, uvh and inverse kernel dFuvdC use SlidingLawBeta.m).
+%   - Convergence with a retreating grounding line (synthetic state, 20 steps, ocean surface raised by 2 m per step, about 40 nodes
+%     crossing flotation): Budd 97 instead of 111 Newton iterations, Coulomb unchanged (170); no stagnations or rescues in either case.
+%     New test class UaMain/Tests/TestGroundingLineRetreat.m (slow, about 2 minutes; not part of TestUaCompiled).
+%   - TestUaCompiled.m: testEffectivePressureSmooth; the threshold in testUvhJacobianBasalFrictionalMelt back to order 1.8.
+%
+% * Output of the basal melt due to frictional heating (7 December 2026): new CalcBasalFrictionalMelt.m sets F.aw to the nodal values of
+% the melt rate (from the nodal basal traction, CalcBasalTraction.m, and the same formula as in the uvh assembly) if
+% CtrlVar.BasalFrictionalMelt.isOn, and to [] otherwise; called in Ua2D.m before the outputs are created (all calls of
+% CreateOutputs), so that F.aw is available in DefineOutputs.m and the results files. F.aw is for plotting and diagnostics; the solver
+% uses the values at the integration points. UaFields.m: the existing (so far unused) property aw is used for this and documented.
+% TestUaCompiled.m: testBasalFrictionalMeltOutput.
+%
+% * Tests (7 December 2026): SyntheticUvhState, the synthetic uv/uvh state of TestUaCompiled.m, moved from a local function into its own
+% file UaCompiled/Tests/SyntheticUvhState.m, so that other test classes can use it.
+%
+% * Basal melt due to frictional heating, computed internally (7 December 2026): CtrlVar.BasalFrictionalMelt (new; isOn default false,
+% LatentHeat=3.34e5 J/kg, StressToPa=1000, Fraction=1), new BasalFrictionalMeltRate.m, uvhAssemblyIntPointImplicitSUPG_v2.m,
+% uvhNodalLoopSSTREAM_v2.m, CompiledAssemblyCheck.m, CtrlVarValidityCheck.m, Ua2D_DefaultParameters.m.
+%   - a_w = Fraction*StressToPa*(tau_bx u + tau_by v)/(rho LatentHeat) is evaluated at the integration points of the uvh assembly from the
+%     current velocities and the basal drag of BasalDrag.m (any sliding law), and enters the mass balance as a = a_s + a_b - a_w, at the
+%     new time level with its exact derivatives with respect to u, v and h (from the derivatives of the basal drag, which BasalDrag.m
+%     already provides), so that the uvh Jacobian gets the new contributions to the h-u and h-v blocks (uvhNodalLoopSSTREAM_v2.m, new
+%     optional inputs dadu1int, dadv1int) and to the h-h block; at the old time level from F0. Users no longer need to (and should not)
+%     add this term in DefineMassBalance.m, where its dependence on u, v and h could not enter the Jacobian.
+%   - So far only in the vectorised uvh assembly: the compiled uvh kernel is declined while it is switched on (CompiledAssemblyCheck.m),
+%     and CtrlVarValidityCheck.m stops with an error for time integrations other than -uvh- (the h-only solver does not include it
+%     yet). Not yet in the inverse problem. No nodal output field yet (F.aw).
+%   - Tests (TestUaCompiled.m): testUvhJacobianBasalFrictionalMelt, for all seven sliding laws: the thickness rows of the uvh Jacobian are
+%     second order with respect to u, v and h (at least 1.5 required: for the Coulomb law the order in the h direction is about 1.7,
+%     because the zeroth-order effective pressure N=rho g max(h-hf,0)+Nzero has a kink at flotation), and first order (1.0) with the
+%     derivatives removed; testBasalFrictionalMeltNotInCompiledKernel. All 132 tests pass.
+%
+% * Reduction of the time step after a uvh solve accepted after stagnating (6 December 2026): SSTREAM_TransientImplicit.m,
+% AdaptiveTimeSteppingIterationBased.m, AdaptiveTimeSteppingWithErrorEstimate.m, UaRunInfo.m, Ua2D_DefaultParameters.m.
+%   - When a uvh solve stagnates but rForce is below the acceptable tolerances, the solution is accepted as before, and its rForce is now
+%     recorded in the new per-step array RunInfo.Forward.uvhStagnatedAccepted(CtrlVar.CurrentRunStepNumber) (NaN otherwise; listed in
+%     UaRunInfo.StepArrayFields, so created, extended and made consistent automatically, also for older restart files).
+%   - The adaptive time stepping (both methods) reduces the time step by CtrlVar.ATStimeStepFactorDownAfterAcceptedStagnation (new,
+%     default 2) in the following step if CtrlVar.ATSReduceTimeStepAfterAcceptedStagnation (new, default true) and
+%     RunInfo.Forward.uvhStagnatedAccepted of the last step is positive, and resets its counter so that the time step is not increased
+%     again immediately. Previously such steps (20 or more, but fewer than 25, non-linear iterations each) repeated at the same time
+%     step, while a moderately smaller time step usually converges to the desired tolerance (PIG-TWG 2.5 km m=7: dt=5 stagnated at
+%     rForce 2.5e-12, dt=1.25 converged to 1.2e-16).
+%   - New test class UaMain/Tests/TestAdaptiveTimeStepping.m (10 tests, both methods: no change without an accepted stagnation, halving
+%     after one, no change with the option off, with a zero instead of NaN, or with an accepted stagnation only before the last step).
+%
+% * Compiled kernels for the blocks of the Hessian of the inverse problem (5 December 2026, "stage B"): JqqKernel.m, dFuvdAKernel.m,
+% dFuvdCKernel.m, FqqKernel.m, FAAKernel.m, FCCKernel.m, FAuvKernel.m, FCuvKernel.m (UaCompiled), each the element loop of the
+% corresponding vectorised function (Jqq.m: the dh/dt part with the nodal-integral method) written for one element, parallel over
+% elements (OpenMP). Switched on with CtrlVar.InverseMatrixAssembly.CompiledKernel=true (new, default false; Ua2D_DefaultParameters.m).
+%   - New InverseKernelCompiled.m (UaCompiled): checks (CompiledAssemblyCheck.m), calls the MEX file, and returns the element matrices,
+%     which the vectorised functions then assemble as before (AssembleNodalBlock.m, AssembleUVBlocks.m). If the kernel can not be used
+%     or fails, the vectorised code is used.
+%   - CompiledAssemblyCheck.m, UaCompiledBuildInfo.m: the eight inverse kernels as new assembly types (one MEX file per variant, no
+%     residual-only version, no pattern needed). BuildUaCompiled.m: new variants Jqq, dFuvdA, dFuvdC, Fqq, FAA, FCC, FAuv, FCuv and each
+%     with _n3i6, built by default, so that BuildUaCompiled builds all kernels.
+%   - Jqq.m, dFuvdA.m, dFuvdC.m, Fqq.m, FAA.m, FCC.m, FAuv.m, FCuv.m: call the compiled kernel first if switched on; the vectorised code
+%     is unchanged.
+%   - TestUaCompiled.m: new testInverseKernels (each kernel against the vectorised function, linear, quadratic and cubic elements; 24
+%     tests), and the inverse MEX files in the MEX-file and build-information checks. All 124 tests pass. README.md: new section.
+%   On a 5 km PIG-TWG state the compiled kernels agree with the vectorised functions to relative differences between 1e-16 and 3e-12;
+%   the eight assemblies take 2.2 s instead of 7.2 s per Hessian set-up (speed-ups 1.3 to 7.6; FAA and FCC there without the passed
+%   gradient, so including dIdAq and dIdCq).
+%
+% * Assembly of the Hessian blocks of the inverse problem (5 December 2026), faster without compiled code ("stage A"):
+%   - New AssembleNodalBlock.m and AssembleUVBlocks.m (UaMain): assemble an Nnodes x Nnodes block, or the 2*Nnodes x 2*Nnodes matrix
+%     [Kuu Kuv ; Kvu Kvv], from element contributions using the precomputed assembly patterns (the .Nodal field of the patterns, and
+%     MUA.uvAssemblyPattern; see AssemblyPatternCache.m): one accumarray and a sparse call on sorted, unique indices instead of
+%     sparse(I,J,V) on nod^2*Nele triplets. If no matching pattern exists, sparse() is used as before. Used in Fqq.m, Jqq.m, dFuvdA.m,
+%     dFuvdC.m, FAA.m, FCC.m, FAuv.m and FCuv.m. In Fqq.m the symmetrisation (K+K')/2 is now done in the value array. Results
+%     identical up to the order of summation (relative differences at most 3e-16 for a 5 km mesh); time of these eight assemblies
+%     per Hessian set-up 6.3 s instead of 8.2 s (5 km mesh).
+%   - FAA.m and FCC.m: new optional 8th input b_A / b_C (the A and C parts of the misfit gradient dIdp), passed on from JGHouts.dIdp
+%     by HessianVectorProductSetup.m, AssembleHessianBlocks.m (new optional 13th input dIdp) and Fpp.m (new optional 8th and 9th
+%     inputs bA, bC), instead of calculating them again with dIdAq.m and dIdCq.m (identical: relative difference 0). Not passed if
+%     JGH.m works in transformed variables (box transform, Cholesky mapping). Without these inputs the functions behave as before.
+%   Tests: the Hessian-vector product agrees with the previous version to a relative difference of 1e-14 (5 km PIG-TWG state);
+%   TestInverseHessianEndToEnd (5 of 5 cases) passes.
+%
+% * Speed of the Hessian-vector-based inversion (5 December 2026), after profiling a 5 km re-inversion with the full Hessian:
+%   - HessianVectorProduct.m: brackets in -(Blocks.Fp'*Y) and -(Blocks.Fp*V). Because of the operator precedence, -Blocks.Fp'*Y was
+%     evaluated as (-(Fp'))*Y, forming -Fp' explicitly at every call (88 ms per call for a 5 km mesh), and likewise -Blocks.Fp*V. A
+%     Hessian-vector product now takes 0.09 s instead of 0.19 s (5 km mesh), with the same result (relative difference 8e-13).
+%   - UaOptimisationHessianVectorBased.m: with CtrlVar.LinearSolver.Type="PARDISO", the solves with G (preconditioner of the inner CG
+%     iteration, gradient norms) use a PARDISO factorisation of G ("spd") instead of the MATLAB decomposition (CHOLMOD): 23 ms instead
+%     of 56 ms per solve (5 km mesh).
+%   - UaPardisoSolve.m: the backward error is checked for the first solve with each factorisation only (new setting
+%     CtrlVar.LinearSolver.PARDISO.CheckAllSolves, default false; true restores the check for every solve): 30 ms instead of 35 ms per
+%     solve with the factorised K of the Hessian-vector products.
+%   - Misfit.m: the data-weighted mass matrices Muw and Mvw are assembled once and reused while the mesh (MeshKey) and the data errors
+%     are unchanged (previously at every evaluation). New optional 10th input dhdtIsCurrent: if true (as passed by JGH.m, which
+%     calculates F.dhdt for the same forward solution just before), dh/dt is not calculated again. The repeated forward (uv) solve
+%     before the adjoint solve is kept: skipping it made the solution less accurate, and the finite-difference checks of
+%     TestInverseHessianEndToEnd.m failed in 4 of 5 cases.
+%   Results (5 km re-inversion, full Hessian, 15 outer iterations, same iterations as before): optimiser 392 s instead of 546 s (-28%),
+%   cost function and gradient (JGH) 110 s instead of 153 s, CG iteration 142 s instead of 256 s; the Hessian set-up
+%   (AssembleHessianBlocks.m, 145 s) is now the largest part. J and gradient unchanged to round-off. TestInverseHessianEndToEnd (5 of 5
+%   cases), TestUaCompiled (100 tests) and TestUaRunInfo (9 tests) pass.
+%
+% * CLevelPrior.m removed, HessianVectorProduct.m (5 December 2026): the optional prior on the area mean of log10(C)
+% (CtrlVar.Inverse.Prior.logC.LevelSigma, see the entry of 25 November 2026) has been removed. Its terms in the cost function and
+% gradient (Regularisation.m) and the set-up of its Hessian blocks (AssembleHessianBlocks.m) had already been removed earlier, and
+% CLevelPrior.m was no longer called anywhere; what remained was CLevelPrior.m itself and the code adding the rank-one term to the
+% Hessian-vector product in HessianVectorProduct.m, which was never executed (Blocks.CLevelW was never set). The entry of 25
+% November 2026 is superseded by this one. Tests: TestInverseHessianEndToEnd and all 100 tests of TestUaCompiled pass.
+%
+% * UaRunInfo.m, GetInputsForForwardRestartRun.m, uvhRootFinding.m (5 December 2026): consistency of RunInfo, in particular when
+% restarting from older restart files.
+%   - The arrays with one element per run step (RunInfo.Forward: time, dt, uv*, uvh*, GLCourant*, uvhActiveSet*, hActiveSet*, h*,
+%     ThicknessConstraintsMassAdded/Removed) and per level-set solve (RunInfo.LevelSet: time, Iterations, Residual, BackTrackSteps,
+%     Phase) are now listed in one place, UaRunInfo.StepArrayFields. New such arrays should be added there.
+%   - New static methods UaRunInfo.ConsistentStepArrays (creates missing arrays, makes them column vectors and brings them to a
+%     common length, padding with NaN, or "" for LevelSet.Phase, without changing or shortening existing values),
+%     UaRunInfo.HaveCommonLength and UaRunInfo.AddMissingFields.
+%   - The constructor, ExtendAllocations and modifyIncomingSerializationContent use these. ExtendAllocations now extends all step
+%     arrays together, independently of CtrlVar.ForwardTimeIntegration, to a total length of max(2n,index). Previously only arrays on
+%     hand-written lists for some time-integration options were extended (ThicknessConstraintsMass* never, hActiveSet* not for
+%     -uvh-), the -h- and level-set arrays by appending (so that their lengths differed from that of Forward.time), and arrays that
+%     were not extended were then extended by MATLAB with zeros instead of NaN on assignment beyond their end.
+%   - modifyIncomingSerializationContent now also adds, generically, every field that the current constructor defines but a loaded
+%     (older) object lacks, with its default value (recursively in sub-structures), and then makes the step arrays consistent. A
+%     field added to the constructor in future is thereby also added to older objects without further code.
+%   - GetInputsForForwardRestartRun.m: instead of resetting eight of the step arrays to NaN (losing their history) if Forward.time
+%     was shorter than the run-step number, RunInfo.ExtendAllocations(CtrlVar,CurrentRunStepNumber+1) is called.
+%   - uvhRootFinding.m: the separate extension of the uvhActiveSet* arrays is replaced by ExtendAllocations.
+%   - New test class UaMain/Tests/TestUaRunInfo.m (9 tests: new object, ConsistentStepArrays, ExtendAllocations for -uvh-, -uv-h-,
+%     -h- and -uv-, restart at a large run-step number with a new UaRunInfo, an "older" object saved and loaded, restart files on
+%     this machine). All pass, as do the 100 tests of TestUaCompiled. A restart run from a restart file written by the previous code
+%     (5 km PIG-TWG, run step 1177) ran without problems; RunInfo was read with all 23 step arrays at a common length, the history was
+%     kept, and the restart file written has consistent step arrays.
+%
+% * uvh2NotConvergent.m, uvhRootFinding.m, UaRunInfo.m (5 December 2026): handling of negative thicknesses within the time-step
+% reduction (rescue branch 2 of uvh2NotConvergent.m), and the active set the time-step reduction starts again from.
+%   - If a solve within the time-step reduction is ended early because free nodes have non-positive thickness
+%     (RunInfo.Forward.uvhExitNegativeThickness), this is no longer treated as a failure (which led to a further halving), but
+%     uvh2NotConvergent.m returns to the active-set loop of uvhRootFinding.m with the reduced time step, and sets
+%     RunInfo.Forward.uvhExitNegativeThicknessInRescue=true. uvhRootFinding.m then updates the active set (activations only, as for an
+%     early exit) and continues with the reduced time step. Previously, if the thickness of these nodes did not depend on dt, the
+%     time step was halved down to the minimum time step (PIG-TWG 2.5 km run, t=2041.33: dt from 0.67 to 1e-6 in 19 halvings, after
+%     which the adaptive time stepping needed about 165 steps to recover).
+%   - Diagnostic output in that case (local function NegativeThicknessDiagnostics): for up to 20 nodes with non-positive thickness,
+%     F0.h and F1.h, whether the node is in the current active set and in the active set at the start of the step, and the level set
+%     and grounded fraction at the start of the step, together with the number of free nodes with F0.h<ThickMin.
+%   - uvhRootFinding.m: the active set at the start of the time step (to which the time-step reduction resets the active set) is now
+%     taken after ActiveSetInitialisation, ie including the predictive activations. Previously it was taken before the
+%     initialisation, so that a time-step reduction discarded the predictive activations.
+%   - UaRunInfo.m: RunInfo.Forward.uvhExitNegativeThickness and RunInfo.Forward.uvhExitNegativeThicknessInRescue are initialised
+%     (false) in the constructor and added to older UaRunInfo objects when they are loaded (modifyIncomingSerializationContent), so
+%     that restart files written earlier can be used (tested with a restart file from 4 Dec 2026).
+%   Tests: all 100 tests of TestUaCompiled pass; on the synthetic uvh state with a free node at F0.h=-0.5 (ThickMin=1), the new
+%   version returns to the active-set loop after each halving and converges with 4 halvings (previously 7, and without active-set
+%   updates in between). Open point: on each halving the active set is still reset to the start of the step, so that constraints
+%   found in earlier active-set iterations of the same step are found again.
+%
+% * ReduceMUA.m (new, UaUtilities, 4 December 2026): sets the large fields of MUA that can be recalculated to empty, for saving MUA in
+% results files: the assembly patterns (uv, uvh, h), M, dM, MC, Mp, Dxx, Dyy, Deriv, DetJ, workers and workersKey. All other fields
+% are kept, including coordinates, connectivity, Boundary and MeshKey. For the 5 km PIG-TWG mesh (83,632 nodes) MUA goes from 242 MB
+% to 9 MB, and a results file from 115 MB to 19 MB. The fields are recalculated with MUA=UpdateMUA(CtrlVar,MUA) (tested: assembly
+% patterns, M, and with CtrlVar.MUA.StiffnessMatrix=true Dxx and Dyy, identical to the originals). For post-processing that needs only
+% M, set CtrlVar.MUA.AssemblyPattern.uv/.uvh/.h=false ahead of UpdateMUA. Used in DefineOutputs.m of UaTests/Calving/PIG-TWG ahead
+% of saving the results (MUA is restored after the save).
+% * UpdateMUA.m (4 December 2026): Dxx and Dyy are now also recalculated if they are empty (eg after ReduceMUA.m), not only if the
+% field is missing or the mesh derivatives have changed.
+%
+% * UaOptimisationHessianVectorBased.m (3 December 2026): two new exit criteria, with new parameters (also in Ua2D_DefaultParameters.m):
+%   - CtrlVar.Inverse.HessianVectorBased.GradientReductionFactor (default 1e6): exit if the (projected) gradient norm ||g||_G has been
+%     reduced by this factor relative to its value at the start of the call. Previously this factor was fixed at 1e10.
+%   - CtrlVar.Inverse.HessianVectorBased.CostFunctionRelativeTolerance (default 1e-6) and ...CostFunctionToleranceIterations (default
+%     10): exit if J has decreased by less than CostFunctionRelativeTolerance*|J| over the last CostFunctionToleranceIterations accepted
+%     iterations. CostFunctionRelativeTolerance=0 switches this off.
+%   Reason: without these, the iteration (in particular with the full Hessian, CtrlVar.Inverse.HVP.Type="-full-") continued with ever
+%   longer CG solves (often up to MaxInnerIterations) for tiny steps until the trust region collapsed. In a 5 km re-inversion (PIG-TWG)
+%   the last 43 of 153 iterations (52 of 132 min) changed J by less than 1e-6 (relative). GradientReductionFactor=1e10 and
+%   CostFunctionRelativeTolerance=0 restore the previous behaviour. Note that the defaults change when existing HVB inversions stop.
+%
+% * TestHJacobian.m (new, 3 December 2026): Taylor test of the Jacobian of the thickness equation alone, as assembled by
+% MassContinuityEquationAssembly.m and solved in the -uv-h- time stepping (MassContinuityEquationNewtonRaphson.m), with the
+% velocities kept fixed. It is the h-equation analogue of TestuvhJacobian.m: remainders, observed order and relative errors are
+% defined in the same way. Usage: Results=TestHJacobian(UserVar,CtrlVar,MUA,F0,F1,BCs1,Options), with Options.Directions ("h",
+% "Newton"), .Epsilon, .CtrlVar, .NewtonDirection, .Seed and .Print. TestUaCompiled.m has a new test
+% testHJacobianMassBalanceFeedback, for the vectorised and the compiled h assembly, with MassBalanceGeometryFeedback=3, the same
+% non-linear mass balance and dt=1 as testUvhJacobianMassBalanceFeedback, on its own and together with the thickness penalty (at
+% integration points and nodal) and the level-set mass-balance feedback, and with the dabdh=0 sensitivity check. Result: the h
+% Jacobian is consistent with the residual in all these cases (order 2.00, smallest relative error 5e-11 to 1e-9, both assemblies);
+% with dabdh=0 the order drops to 1.00. The same options in the uvh system (TestuvhJacobian.m) also give order 2.00. All 100 tests
+% of TestUaCompiled pass.
+%
+% * TestUaCompiled.m (3 December 2026): new test testUvhJacobianMassBalanceFeedback, a Taylor test (TestuvhJacobian.m) of the uvh
+% Jacobian with the mass-balance geometry feedback switched on (CtrlVar.MassBalanceGeometryFeedback=3), for the vectorised and the
+% compiled assembly. It uses a DefineMassBalance.m with a non-linear mass balance, as=0.3+0.2 sin(h/150) and ab=-2e-6 h^2, whose nodal
+% derivatives da/dh vary within the elements, and dt=1 so that the term dt theta rho da/dh is not negligible. With the exact derivatives
+% the remainder must decrease with second order in all blocks (it does: order 2.00, smallest relative error about 5e-11 in the
+% thickness rows, both assemblies). As a check that the test is sensitive, the same test with dabdh=0 must give first order in the
+% thickness rows (it does). This confirms the nodal treatment of da/dh in uvhNodalLoopSSTREAM_v2.m and uvhElementKernel.m: the
+% mass balance at an integration point is interpolated from the nodal values, so d a_int/d h_j = N_j (da/dh)_j. The mass-balance
+% feedback cases of testUvhOptions and testHOptions now also use this non-linear mass balance (previously da/dh was constant, so that
+% a nodal and an integration-point treatment of da/dh could not be distinguished). All 92 tests of TestUaCompiled pass.
+%
+% * ProjectFintOntoNodes.m (1 December 2026): now also accepts the older calling form ProjectFintOntoNodes(MUA,f1,f2,...), i.e. without
+% CtrlVar. After the signature was changed to ProjectFintOntoNodes(CtrlVar,MUA,...), calls in the old form failed (MUA was taken as
+% CtrlVar and the first field as MUA), for example in CalcIceShelfMeltRates.m, and so also in the -DMR- option of DefineMassBalance.m
+% in the PIG-TWG runs. If the first input is a mesh structure (has the fields connectivity and Nele), the inputs are shifted and
+% CtrlVar is set to empty (CtrlVar is not used in the projection). Both forms give identical results. Callers still using the old
+% form: CGuesstimate.m, CalcBasalMeltDueToSlidingAndTempChangesExample.m, CalcDrivingStress.m, CalcIceShelfMeltRates.m,
+% CalcNodalStrainRates.m, CalcSpin.m, CalvingRate2CalvingVelocity.m, GroundingLineFluxEstimatesUsingLineAndAreaIntegration.m,
+% IceVelocity2CalvingRate.m and UaPlots.m (all in UaUtilities).
+%
+% * ElementErrorEstimator.m rewritten (30 November 2026). The previous version (kept for the time being, commented out, at the end of the
+% file) did not calculate the recovery-based (Zienkiewicz-Zhu) error estimate it referred to (Grätsch & Bathe, 2005): it returned
+% |int_K (e*-e_h) dA|, the absolute value of the element integral of the signed difference between the L2-projected and the FE
+% effective strain rates. The signed difference cancels within each element; for linear elements, where e_h is constant over each
+% element, only the offset between the two fields was seen, and not the variation of the recovered field across the element, which
+% is the main part of the error (the integral of e*-e_h over the domain is zero by construction of the L2 projection). On the
+% MismipPlus and 1dIceStream end states the old R was a median of 53-65% of its no-cancellation bound, and only about two thirds of
+% the 10% of elements with the largest errors were among the 10% with the largest R. Also, only the effective strain rate (not the
+% components) and only ub, vb were used, and R had units (strain rate times area), so that the absolute thresholds Rcrit used in the
+% examples depended on the mesh and the problem.
+% Now: [eta,Info]=ElementErrorEstimator(CtrlVar,MUA,F,Method=,Norm=,Recovery=,Tolerance=). The strain-rate components of the total
+% velocities are L2-projected onto the nodes (one ProjectFintOntoNodes call), and eta_K=(int_K w|e*-e_h|^2 dA)^(1/2), with
+% |d|^2=dxx^2+dyy^2+dxx dyy+dxy^2 and w=1 (Norm="L2", default) or w=4 eta h (Norm="energy", the secant SSA energy norm). Info
+% contains mesh- and unit-independent measures following Zienkiewicz & Zhu (1987): the global relative error etaRel=eta/||e*||, the
+% ratio xi=eta_K/ePerm to the permissible element error ePerm=Tolerance*||e*||/sqrt(Nele) (xi>1: refine), and suggested element
+% sizes hNew=hEle*xi^(-1/p) (also averaged onto the nodes, hNewNodes, for EleSizeDesired). Method ("residual", "dwr", "hessian")
+% and Recovery ("SPR") options are reserved for further estimators, and give a not-implemented error for now.
+% Checked: agrees with an independent calculation to rounding error; for a manufactured velocity field with known strain rates on
+% the 50 km and 10 km Thule meshes, the effectivity (estimated/true error) is 0.997 on both meshes, the element-wise rank correlation
+% with the true error 0.93 and 0.99, and the relative error decreases as O(h) (0.289 -> 0.054 for a factor of 5 in h).
+% Examples updated to R=Info.xi, Rcrit=1, Tolerance=0.05: UaExamples/1dIceStream, UaExamples/RadialIceCap, UaTests/MismipPlus
+% (DefineDesiredEleSize.m). 1dIceStream now ends with 4120 elements and a relative strain-rate error of 1.1% (previously 42070
+% elements, with the absolute threshold Rcrit=10), run time 88 s.
+%
+% * Adaptive meshing, performance and a fix (30 November 2026). Profiling AdaptMesh2025.m on the Thule, 1dIceStream and MismipPlus
+% examples showed that, apart from plotting, most of its time went to the range-based refinement around grounding lines and calving
+% fronts and to building the assembly patterns of meshes that are only intermediate.
+% (1) NewDesiredEleSizesAndElementsToRefineOrCoarsen2.m: for range-based refinement (CtrlVar.MeshAdapt.GLrange and CFrange), the
+% distance from each node to the nearest point along the grounding lines, and along the calving fronts, is now calculated once with a
+% single knnsearch (new local function DistanceToNearestPoint), and the nodes within each range are found by comparing with that
+% distance. Previously, FindAllNodesWithinGivenRangeFromGroundingLine.m did a rangesearch from every point along the front (about 1000
+% points) for each row of GLrange and CFrange, followed by unique() over the strongly overlapping results, and a KD-tree of all nodes
+% was built in each call. The same nodes are found (identical EleSizeDesired, ElementsToBeRefined and ElementsToBeCoarsened for the
+% MismipPlus and Thule restart states). MismipPlus (three GLrange rows, meshes of up to 70k elements, 102 adapt-mesh iterations):
+% NewDesiredEleSizesAndElementsToRefineOrCoarsen2 39 s -> 6 s; a single call on the 35k-node mesh 1.15 s -> 0.42 s.
+% FindAllNodesWithinGivenRangeFromGroundingLine.m is no longer called by Ua, but is kept.
+% (2) Assembly patterns (AssemblyPatternCache.m) are deferred during the adapt-mesh iterations: AdaptMesh2025.m sets the new
+% CtrlVar.MUA.AssemblyPattern.Defer=true in its local CtrlVar, so that CreateMUA.m and UpdateMUA.m do not build them for the
+% intermediate meshes (UpdateMUA.m removes patterns of a previous connectivity in this case). They are built for the final mesh at
+% the end of the mesh adaptation (UpdateMUA with Defer false), and ahead of the uv solves of the strain-rate refinement criteria in
+% NewDesiredEleSizesAndElementsToRefineOrCoarsen2.m. Number of pattern builds: Thule 36 -> 21, 1dIceStream 78 -> 30, MismipPlus
+% 65 -> 25. Patterns built by UpdateMUA after a deferral are identical to those built by CreateMUA.
+% (3) AdaptMesh2025.m: whether uv is to be recalculated after the mesh adaptation (isMeshChanged) was decided by comparing the final
+% mesh with MUAold, which since 2025 is updated in each adapt-mesh iteration, ie with the input mesh of the last iteration only. As
+% the iteration typically stops after an iteration that leaves the mesh unchanged, isMeshChanged was then false even if the mesh had
+% changed, and uv was not recalculated even with CtrlVar.InitialDiagnosticStepAfterRemeshing=true or new outside nodes. The final mesh
+% is now compared with the mesh on input (new variable MUAin).
+% Checked: the three examples give the same meshes (number of elements at each adaptation) and the same numbers of time steps and uv
+% and uvh solves as before. The AdaptMesh2025.m time excluding plotting was roughly halved in MismipPlus (timings on the laptop varied
+% by up to a factor of two between runs, so only call counts and component times are compared).
 %
 % * UaPardisoSolve.m, cost of the solves and of the accuracy check (24 November 2026):
 % (1) No iterative refinement unless pivots were perturbed, for the symmetric positive definite (uv, Cholesky) and the nonsymmetric
@@ -84,6 +578,11 @@
 % measurements that differ between measurements, eg the uncertainty of an offset correction of a radar line or survey, or of the
 % correction of radar ice thickness to the epoch of the surface elevation. New output Thinned.SigmaCorrelated. Results with a
 % scalar SigmaCorrelated are unchanged.
+%
+% * Prior on the area mean of log10(C) (25 November 2026): CtrlVar.Inverse.Prior.logC.LevelSigma (default [], not used): an
+% additional prior term 1/2 (w'(log10 C - log10 C_prior)/sigma)^2, w the normalised area weights (CLevelPrior.m, new). With Weertman
+% sliding and velocities fixed by the data this is a prior on the geometric mean of the basal traction. Added in Regularisation.m
+% (cost function and gradient); its rank-one Hessian in HessianVectorProduct.m (set up in AssembleHessianBlocks.m).
 %
 % * KKT_null_space_decomposition_chol.m (23 November 2026): if the reduced Hessian is not positive definite, the Cholesky
 % factorisation raised an error that stopped the run (it bypassed the convergence test in SSTREAM2dNR2.m and the handling of
