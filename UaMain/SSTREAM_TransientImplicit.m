@@ -473,7 +473,7 @@ while true
     % assembly. (Previously Func(0), ie a further assembly of the same residual.)
     LineSearchMethod="rLineminUa3" ; if isfield(CtrlVar,"NewtonLineSearch") && isfield(CtrlVar.NewtonLineSearch,"Method") ; LineSearchMethod=string(CtrlVar.NewtonLineSearch.Method) ; end
     % (12 Dec 2026) the option "rLineminUa2" (the previous implementation, with rLineminUa2.m) removed
-    gamma=0 ; [rForce0,rWork0,D20,rBlocks0]=uvhResidualMeasures(CtrlVar,MUA,frhs,grhs,cuvh,Fext0,dub,dvb,dh,dl) ;
+    gamma=0 ; [rForce0,rWork0,D20,~]=uvhResidualMeasures(CtrlVar,MUA,frhs,grhs,cuvh,Fext0,dub,dvb,dh,dl) ;
 
     % (15 Oct 2026) Optionally, save the state of this iteration (for testing the Jacobian afterwards with TestuvhJacobian.m), or test
     % the Jacobian now. See CtrlVar.uvhSaveNewtonSystem and CtrlVar.uvhTestJacobian in Ua2D_DefaultParameters.m.
