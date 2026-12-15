@@ -85,17 +85,14 @@ function [Jhdot,duJhdot,dvJhdot,dhJhdot,dCJhdot,dHJhdot]=EvaluateJhdotAndDerivat
 % (7 Dec 2026) basal melt due to frictional heating (CtrlVar.BasalFrictionalMelt): the modelled dh/dt is a - a_w - div(rho v h)/rho, with
 % a_w evaluated at the integration points as in the uvh assembly (BasalFrictionalMeltIntPoint.m). a_w depends on u, v, h and C, which gives
 % additional terms in the derivatives with respect to u, v and h, and an explicit derivative with respect to C (fifth output, dCJhdot,
-% with respect to the nodal C; zero if not used). So far only for the -nodal-integral- method.
+% with respect to the nodal C; zero if not used). (15 Dec 2026) Also for the -blocks- method (dhdtObservationMisfit.m); not for -points-.
 UseAw=isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn ;
 NeedC=nargout>4 ;
 NeedH=nargout>5 ;   % (7 Dec 2026) derivative with respect to the nodal water depth H=S-B at fixed h (inversion for B)
-if UseAw && dhdtMisfitMethod(CtrlVar)~="-nodal-integral-"
-    error("EvaluateJhdotAndDerivatives:BasalFrictionalMelt","CtrlVar.BasalFrictionalMelt.isOn=true is so far only implemented for the dh/dt misfit method -nodal-integral- (here %s).",dhdtMisfitMethod(CtrlVar))
-end
 if dhdtMisfitMethod(CtrlVar)~="-nodal-integral-"
-    [Jhdot,duJhdot,dvJhdot,dhJhdot]=dhdtObservationMisfit(CtrlVar,MUA,F,Meas);
-    dCJhdot=zeros(MUA.Nnodes,1) ;
-    dHJhdot=zeros(MUA.Nnodes,1) ;
+    % (15 Dec 2026) with the frictional melt, dhdtObservationMisfit.m also returns the explicit derivatives with respect to C and H
+    % (zero without it), and stops with an error for -points-
+    [Jhdot,duJhdot,dvJhdot,dhJhdot,~,dCJhdot,dHJhdot]=dhdtObservationMisfit(CtrlVar,MUA,F,Meas);
     return
 end
 

@@ -21,11 +21,13 @@ if dhdtMisfitMethod(CtrlVar)~="-nodal-integral-"
     end
     [~,dhdB]=dGeometrydB(CtrlVar,F.s,F.S,F.B,F.b,F.rho,F.rhow) ;
     Nnodes=MUA.Nnodes ; m=numel(Mats.w) ;
-    WAGh=spdiags(Mats.w,0,m,m)*Mats.AGh ;
-    Jhu=WAGh'*Mats.AGu+Mats.Rhu ;
-    Jhv=WAGh'*Mats.AGv+Mats.Rhv ;
     Dh=spdiags(dhdB(:),0,Nnodes,Nnodes) ;
-    KJBq=[Dh*Jhu , Dh*Jhv] ;
+    AGB=Mats.AGh*Dh ;   % d hdot/d B at the data: through h, and (15 Dec 2026) with the frictional melt through H=S-B (dH/dB=-1)
+    if isfield(Mats,"AGH") && ~isempty(Mats.AGH)
+        AGB=AGB-Mats.AGH ;
+    end
+    WAGB=spdiags(Mats.w,0,m,m)*AGB ;
+    KJBq=[WAGB'*Mats.AGu+Dh*Mats.Rhu , WAGB'*Mats.AGv+Dh*Mats.Rhv] ;
     return
 end
 

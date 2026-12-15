@@ -112,6 +112,36 @@
 %
 % *Change Log* _October 2026_
 %
+%
+% * Consistency of the cost function and its gradient in inverse runs (15 December 2026).
+%   - Misfit.m: the forward solution is brought to full convergence (one further uv solve, previously done only in Step 1 of the
+%     gradient calculation, after the misfit had been evaluated) at the start, before the misfit I and its derivatives are evaluated.
+%     Before, I was evaluated with the velocities of the solve ahead of the call (eg JGH.m), converged only to
+%     CtrlVar.uvDesiredForceTolerance (relative force residual up to about 1e-8), and the gradient with those after a further Newton
+%     iteration.
+%   - SSTREAM2dNR2.m: in inverse runs, Kuv (and Ruv) are assembled again at the final velocities on convergence. Within the Newton loop
+%     Kuv is assembled at the start of an iteration, so that on exit it was that of the previous iterate; Kuv is used for the adjoint
+%     problem. Cost: one matrix assembly per forward solve in inverse runs.
+%   - Effect: the finite-difference error of the gradient stopped decreasing at a relative level of 2e-8 to 4e-7 in some cases (eg
+%     lmin=25 m, inverting for log10(C), with velocity data alone and with dh/dt data), and the gradient depended on the starting
+%     velocities by about 1e-7. Now the error decreases with second order to about 1e-10, and the gradient does not depend on the
+%     starting velocities (to 3e-14). New tests UaTestSuite TestInverseCostFunction.m, testGradientLmin25Dhdt and
+%     testFullHessianVectorProductsLmin25Dhdt (velocity and dh/dt data, lmin=25 m, all combinations of inverted fields).
+%
+% * Basal melt due to frictional heating with the -blocks- dh/dt misfit (15 December 2026).
+%   - dhdtObservationMisfit.m: with CtrlVar.BasalFrictionalMelt.isOn, the modelled dh/dt at the integration points of the -blocks- misfit
+%     includes -a_w (BasalFrictionalMeltIntPoints.m), with the corresponding terms in the Jacobians with respect to u, v and h, and new
+%     explicit derivatives with respect to the nodal C and the water depth H=S-B (new outputs dJdC, dJdH; Mats.AGC, Mats.AGH). For
+%     -points- an error is raised (a_w would be needed at the measurement locations).
+%   - EvaluateJhdotAndDerivatives.m: no longer stops for -blocks- with the frictional melt; returns the C and H derivatives.
+%   - JhdotC.m: Gauss-Newton blocks KCq, KCC and KCB for the -blocks- formulation, (A GC)' W (A Gq) etc.
+%   - JhdotBB.m, JhdotBq.m (-blocks-): d hdot/dB also through H with the frictional melt, A Gh diag(dh/dB) - A GH.
+%   - Without the frictional melt all results are unchanged (UaTestSuite: TestInverseCostFunction, TestInverseDerivatives,
+%     TestInverseBasalFrictionalMelt, TestTwinExperimentDhdtBlocks pass). New test UaTestSuite\Derivatives\
+%     TestInverseBasalFrictionalMeltBlocks.m (gradient of J=I+R against finite differences with and without the melt, full Hessian-
+%     vector products without it, Gauss-Newton products symmetric positive semi-definite, Gauss-Newton blocks against finite
+%     differences of the block residuals, error for -points-); SyntheticInverseProblem.m: options BlockData and BasalFrictionalMelt.
+
 % * Hessian-vector-based inversion: full Hessian by default, and new exit criteria (8 December 2026).
 %   - Ua2D_DefaultParameters.m: CtrlVar.Inverse.HVP.Type default "-GN-" -> "-full-". In Hofsjokull tests (500 m, log10 A, B, log10 C,
 %     -UaOptimisation-HessianVectorBased-) the Gauss-Newton iteration converges only linearly near the minimum (gradient norms of 1-5

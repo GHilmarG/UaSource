@@ -83,6 +83,19 @@ Psi_x=[]; Psi_y=[];
 [is_uv_meas,is_dhdt_meas]=is_uv_dhdt_Meas(CtrlVar);
 [isA,isB,isC] = isABC(CtrlVar) ;
 
+% (15 Dec 2026) The forward solution is brought to full convergence here, before the misfit and its derivatives with respect to the
+% velocities are evaluated (previously this was done only for the gradient, after the misfit had been evaluated, see Step 1 below).
+% The forward solve ahead of the call (eg in JGH.m) stops at the tolerance CtrlVar.uvDesiredForceTolerance, which leaves a relative
+% force residual of up to about 1e-8. One further Newton iteration from there converges to round-off. Evaluating I, its derivatives,
+% the adjoint and the explicit derivatives all at the same, fully converged velocities makes the cost function and its gradient
+% consistent: before, I was evaluated with the velocities before this iteration and the gradient with those after it, and the
+% finite-difference error of the gradient stopped decreasing at a relative level of up to about 4e-7 (eg with lmin=25 m, where the
+% first solve happened to stop with a larger residual).
+if CtrlVar.Inverse.CalcGradI && any(lower(CtrlVar.Inverse.DataMisfit.GradientCalculation)==["adjoint","-adjoint-"])
+    [~,~,F,l,dFduv]= uv([],[],CtrlVar,MUA,BCs,F,l);
+    dhdtCurrent=false ;
+end
+
 if is_dhdt_meas && ~dhdtCurrent
     [~,F.dhdt]=dhdtExplicit([],CtrlVar,MUA,F,BCs);
 end
@@ -228,10 +241,9 @@ if CtrlVar.Inverse.CalcGradI
             %
 
             % We need a fully converged solution here
-            % This will have been done ahead of the call, but I found that doing this (possibly again) increases accuracy.
+            % (15 Dec 2026) This is now done at the start of this function, ahead of the evaluation of the misfit (see there).
             % Anyhow, it might be the case that just the Misfit.m is called from somewhere else, so one should really do this here as
             % well.
-            [~,~,F,l,dFduv]= uv([],[],CtrlVar,MUA,BCs,F,l);
 
             %% Step 2:  Solve adjoint equation, i.e.   dfuv l = -dJduv
             %

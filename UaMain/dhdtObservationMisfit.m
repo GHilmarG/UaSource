@@ -1,8 +1,9 @@
-function [J,dJdu,dJdv,dJdh,Mats]=dhdtObservationMisfit(CtrlVar,MUA,F,Meas,Request)
+function [J,dJdu,dJdv,dJdh,Mats,dJdC,dJdH]=dhdtObservationMisfit(CtrlVar,MUA,F,Meas,Request)
 
 %%
 %
 %   [J,dJdu,dJdv,dJdh,Mats]=dhdtObservationMisfit(CtrlVar,MUA,F,Meas,Request)
+%   [J,dJdu,dJdv,dJdh,Mats,dJdC,dJdH]=dhdtObservationMisfit(CtrlVar,MUA,F,Meas,Request)
 %
 % dh/dt misfit term for the "-points-" and "-blocks-" formulations (CtrlVar.Inverse.DataMisfit.dhdt.Method), in which the
 % modelled dh/dt is brought to the data:
@@ -24,6 +25,18 @@ function [J,dJdu,dJdv,dJdh,Mats]=dhdtObservationMisfit(CtrlVar,MUA,F,Meas,Reques
 %   "Jacobians"  : Mats.AGu, Mats.AGv, Mats.AGh (=A*Gu etc), and Mats.w (=1./sigma.^2), for the Gauss-Newton Hessian terms
 %                  (AG)' W (AG) in Jqq.m, JhdotBB.m and JhdotBq.m
 %   "Second"     : as "Jacobians", and in addition the residual terms Mats.Rhu, Mats.Rhv (see dhdtAtPoints.m) for JhdotBq.m
+%
+% (15 Dec 2026) Basal melt due to frictional heating (CtrlVar.BasalFrictionalMelt.isOn), -blocks- formulation: the modelled dh/dt at the
+% integration points is a - a_w - div(rho v h)/rho, with a_w and its derivatives at the integration points as in the uvh assembly and
+% the -nodal-integral- formulation (BasalFrictionalMeltIntPoints.m). With Phi the shape functions at the integration points,
+%
+%   Gu -> Gu - diag(da_w/du) Phi ,  Gv -> Gv - diag(da_w/dv) Phi ,  Gh -> Gh - diag(da_w/dh) Phi ,
+%   GC = - diag(da_w/dC) Phi  (explicit dependency on the nodal C) ,  GH = - diag(da_w/dH) Phi  (on the water depth H=S-B at fixed h) ,
+%
+% so that dJdC = GC' g and dJdH = GH' g (zero without the frictional melt), and Mats also contains AGC=A*GC and AGH=A*GH (empty
+% without it), for the Gauss-Newton blocks in JhdotC.m, JhdotBB.m and JhdotBq.m. The second derivatives of a_w are not included in
+% Rhu and Rhv (as in the -nodal-integral- formulation). Not implemented for -points- (a_w would be needed at the measurement
+% locations rather than at the integration points).
 %
 % see also: dhdtAtPoints.m, EvaluateJhdotAndDerivatives.m, CreateDhdtPointMeasurements.m, CreateDhdtBlockMeasurements.m
 %
@@ -53,6 +66,29 @@ w=1./Meas.dhdtErr(:).^2;
 
 [hdot,Gu,Gv,Gh]=dhdtAtPoints(MUA,F,P);
 
+% (15 Dec 2026) basal melt due to frictional heating
+UseAw=isfield(CtrlVar,"BasalFrictionalMelt") && CtrlVar.BasalFrictionalMelt.isOn ;
+GC=[] ;
+GH=[] ;
+if UseAw
+    if Method~="-blocks-"
+        error('dhdtObservationMisfit:BasalFrictionalMelt','CtrlVar.BasalFrictionalMelt.isOn=true is implemented for the dh/dt misfit methods -nodal-integral- and -blocks-, not for %s.',Method)
+    end
+    AW=BasalFrictionalMeltIntPoints(CtrlVar,MUA,F) ;   % Nele x nip; the integration points of P are ordered as AW(:)
+    np=numel(P.EleID) ;
+    con=MUA.connectivity(P.EleID,:) ;
+    iRow=repmat((1:np)',1,MUA.nod) ;
+    Phi=sparse(iRow(:),con(:),P.fun(:),np,MUA.Nnodes) ;
+    dawdC=AW.dawdC(:) ;
+    dawdC(isnan(dawdC))=0 ;   % sliding laws that do not depend on C
+    hdot=hdot-AW.aw(:) ;
+    Gu=Gu-spdiags(AW.dawdu(:),0,np,np)*Phi ;
+    Gv=Gv-spdiags(AW.dawdv(:),0,np,np)*Phi ;
+    Gh=Gh-spdiags(AW.dawdh(:),0,np,np)*Phi ;
+    GC=-spdiags(dawdC,0,np,np)*Phi ;
+    GH=-spdiags(AW.dawdH(:),0,np,np)*Phi ;
+end
+
 if isempty(A)
     r=hdot-d;
     g=w.*r;
@@ -66,14 +102,26 @@ J=full(r'*(w.*r))/2;
 dJdu=full(Gu'*g);
 dJdv=full(Gv'*g);
 dJdh=full(Gh'*g);
+if UseAw
+    dJdC=full(GC'*g) ;
+    dJdH=full(GH'*g) ;
+else
+    dJdC=zeros(MUA.Nnodes,1) ;
+    dJdH=zeros(MUA.Nnodes,1) ;
+end
 
 Mats=[];
 
 if Request=="Jacobians" || Request=="Second"
     if isempty(A)
         Mats.AGu=Gu ; Mats.AGv=Gv ; Mats.AGh=Gh ;
+        Mats.AGC=GC ; Mats.AGH=GH ;
     else
         Mats.AGu=A*Gu ; Mats.AGv=A*Gv ; Mats.AGh=A*Gh ;
+        Mats.AGC=[] ; Mats.AGH=[] ;
+        if UseAw
+            Mats.AGC=A*GC ; Mats.AGH=A*GH ;
+        end
     end
     Mats.w=w;
 end

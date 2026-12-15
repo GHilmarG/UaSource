@@ -2869,7 +2869,7 @@ CtrlVar.MassBalanceGeometryFeedback=0;  % If the mass balance depends on geometr
 % basal drag and therefore no frictional melt; the grounding-line transition is that of the basal drag. All of the frictional heat
 % (times Fraction) is assumed to melt ice, ie a temperate bed is assumed, without geothermal heat flux or conduction into the ice.
 % Implemented in the fully implicit uvh solver (-uvh-) and in the h solver of the semi-implicit -uv-h- time integration (vectorised and
-% compiled), and in the inverse problem with dh/dt data for A, B and C (gradient and Gauss-Newton Hessian, also compiled; not in the
+% compiled), and in the inverse problem with dh/dt data for A, B and C (gradient and Gauss-Newton Hessian, also compiled; (15 Dec 2026) for the dh/dt misfit methods -nodal-integral- and -blocks-, not -points-; not in the
 % curvature terms of the full Hessian). Nodal values for output in F.aw.
 CtrlVar.BasalFrictionalMelt.isOn=false ;
 CtrlVar.BasalFrictionalMelt.LatentHeat=3.34e5 ;   % latent heat of fusion of ice, J/kg

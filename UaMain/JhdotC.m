@@ -13,13 +13,40 @@ function [KCq,KCC,KCB]=JhdotC(CtrlVar,MUA,F,Meas)
 % with d hdot/d u_j = -(kx N_j + h dN_j/dx + dawdu N_j) as in Jqq.m. KCq is N x 2N (rows C, columns u and v), KCC is N x N; both with respect
 % to log10(C) if CtrlVar.Inverse.InvertFor contains logC. They are added to the C rows of K_pq and the C-C block of K_pp
 % (AssembleHessianBlocks.m). The terms proportional to the residual (second derivatives of a_w) are not included, also not for the full
-% Hessian. Only for the -nodal-integral- dh/dt misfit method.
+% Hessian. (15 Dec 2026) For the -blocks- dh/dt misfit method the same blocks are (A GC)' W (A Gq) etc, see dhdtObservationMisfit.m.
 %
 % KCB (7 Dec 2026, inversion for B and C): the C-B block, KCB(i,j) = (1/Area) int w (d hdot/d C_i)(d hdot/d B_j), with
 % d hdot/d B_j = -dh/dB_j (S_j+dawdh N_j) + dawdH N_j (see JhdotBB.m); N x N, rows C (log10 C if inverting for logC), columns B.
 %
 % See also: Jqq.m, EvaluateJhdotAndDerivatives.m, BasalFrictionalMeltIntPoint.m, JhdotBq.m
 %%
+
+% (15 Dec 2026) -blocks- formulation: Gauss-Newton blocks from the Jacobians at the integration points (dhdtObservationMisfit.m),
+%   KCq = (A GC)' W [A Gu  A Gv] ,  KCC = (A GC)' W (A GC) ,  KCB = (A GC)' W (A Gh diag(dh/dB) - A GH)
+% with d hdot/d B_j = d hdot/d h (dh/dB_j) + d hdot/d H (dH/dB_j), dH/dB=-1 (H=S-B).
+if dhdtMisfitMethod(CtrlVar)~="-nodal-integral-"
+    [~,~,~,~,Mats]=dhdtObservationMisfit(CtrlVar,MUA,F,Meas,"Jacobians") ;
+    N=MUA.Nnodes ;
+    m=numel(Mats.w) ;
+    WAGC=spdiags(Mats.w,0,m,m)*Mats.AGC ;
+    KCq=[WAGC'*Mats.AGu WAGC'*Mats.AGv] ;
+    KCC=Mats.AGC'*WAGC ;
+    KCC=(KCC+KCC')/2 ;
+    KCB=[] ;
+    if contains(CtrlVar.Inverse.InvertFor,"-B-")
+        [~,dhdB]=dGeometrydB(CtrlVar,F.s,F.S,F.B,F.b,F.rho,F.rhow) ;
+        KCB=WAGC'*(Mats.AGh*spdiags(dhdB(:),0,N,N)-Mats.AGH) ;
+    end
+    if contains(lower(CtrlVar.Inverse.InvertFor),'logc')
+        D=spdiags(log(10)*F.C(:),0,N,N) ;
+        KCq=D*KCq ;
+        KCC=D*KCC*D ;
+        if ~isempty(KCB)
+            KCB=D*KCB ;
+        end
+    end
+    return
+end
 
 Nele=MUA.Nele ;
 nod=MUA.nod ;

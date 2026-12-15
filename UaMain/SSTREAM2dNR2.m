@@ -555,6 +555,17 @@ if isnan(r)
 
 end
 
+% (15 Dec 2026) In inverse runs the Jacobian is used for the adjoint problem (and the Hessian-vector products), which require it at the
+% converged velocities. Within the Newton loop Kuv is assembled at the start of an iteration, before the update of the velocities, so
+% that on exit it is that of the previous iterate. The difference is of the order of the last update; it gave relative errors of the
+% adjoint gradient of up to about 4e-7 (larger with lmin=25 m, where the last Newton update tends to be larger), and made the gradient
+% depend slightly on the starting velocities. Kuv (and Ruv) are therefore assembled again at the final state in inverse runs.
+if CtrlVar.InverseRun && RunInfo.Forward.uvConverged==1 && nargout>=5
+    CtrlVar.uvAssembly.ZeroFields=false ;
+    CtrlVar.uvMatrixAssembly.Ronly=false ;
+    [RunInfo,Ruv,Kuv]=uvMatrixAssembly(RunInfo,CtrlVar,MUA,F,BCs) ;
+end
+
 RunInfo=ExtendAllocations(RunInfo,CtrlVar,CtrlVar.CurrentRunStepNumber);
 
 
