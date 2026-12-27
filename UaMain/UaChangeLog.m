@@ -2,6 +2,13 @@
 
 %%
 % 
+% * UaOptimisationHessianVectorBased.m (27 December 2026): after a rejected or poor step (rho<0.25) the trust region is reduced to
+% 0.25*min(||s||_G,Delta), previously 0.25*||s||_G. With "-projected-" bounds the step can be longer than Delta when variables reach
+% their bounds, and the trust region was then not reduced enough. With ||s||_G=4*Delta it was not reduced at all: the same step was
+% rejected until the inversion stopped after 20 rejected steps with "trust region collapsed", although Delta was not small. Found in an
+% inversion for B with many nodes at the minimum ice thickness. The estimate of inversions that converged is not affected, but the
+% iterations can differ. Tested by UaTestSuite\Unit\TestOptimisation.m (testTrustRegionReducedAfterRejectedStep).
+%
 % * LevelSetEquation.m (12 December 2026): with CtrlVar.CalvingLaw.Evaluation="-int-", an empty calving rate at the nodes (c=[]
 % returned by DefineCalving.m) no longer stops the evolution of the level set. With "-int-" the calving rate is evaluated at the
 % integration points (DefineCalvingAtIntegrationPoints.m) and the nodal values are not used, as the default DefineCalving.m states;

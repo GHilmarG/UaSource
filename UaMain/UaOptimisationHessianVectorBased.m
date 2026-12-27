@@ -310,7 +310,9 @@ for it=1:CtrlVar.Inverse.Iterations
             Delta=0.5*Delta ;
         end
     elseif rho<0.25
-        Delta=0.25*sG;
+        % min(sG,Delta) and not sG: with variables at their bounds the projected step can be longer than Delta, and with sG=4*Delta the
+        % trust region was never reduced and the same step rejected again and again (27 Dec 2026)
+        Delta=0.25*min(sG,Delta);
     elseif rho>0.75 && (sG>=0.99*Delta || startsWith(cgInfo.Exit,"boundary") || startsWith(cgInfo.Exit,"neg. curv."))
         % the step was limited by the trust region (in the projected case the CG step in the free variables reaches the boundary
         % of the trust region remaining after the Cauchy step, while ||s||_G itself can be smaller than Delta)
