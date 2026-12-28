@@ -86,7 +86,7 @@ ScaleLineHandle=line([x1 x2],[y1 y1],color=ScaleColor,linewidth=ScaleWidth,Handl
 
 ScaleTextHandle=text(mean([x1 x2]),y1,ScaleLabel,...
     horizontalalignment="center",...
-    verticalalignment="bottom",FontSize=12);
+    verticalalignment="bottom",FontSize=12,color=ScaleColor);
 
 if nargout==0
     clear ScaleLineHandle
